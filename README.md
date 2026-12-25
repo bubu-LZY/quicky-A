@@ -214,6 +214,7 @@ python -m PyInstaller --noconfirm --clean QuickXiaoA.spec
 - 设置页也会出现“立即安装并退出”按钮，可主动立即退出并安装。
 - 便携版（存在 `portable.flag`）同样会检查并下载更新，但不会自动安装，请在发布页下载新版便携包替换（避免便携版被静默改装到系统目录）。
 - 安装程序默认按当前用户安装（`PrivilegesRequired=lowest`），因此退出后的静默升级不需要 UAC；脚本关闭了 Restart Manager 的“请关闭程序”提示，会直接结束正在运行的 `QuickXiaoA.exe`。
+- 如果检测到旧版本安装在 `Program Files`（按机器安装），安装程序会自动调用旧版卸载程序静默卸载并清理旧目录（该步骤需要一次 UAC 管理员确认），随后把新版本安装到当前用户目录，不需要再手动到系统“设置 → 应用”里卸载旧版。
 
 ### 唯一实例
 

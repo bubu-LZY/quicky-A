@@ -85,30 +85,76 @@ begin
   Result := WizardSilent and AutoRunEnabled();
 end;
 
-function OldPerMachineInstalled(): Boolean;
+const
+  OldUninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{7A6E8E2C-5C1F-4D3B-9B7A-2E6F4C8B1D90}_is1';
+
+function QueryOldPerMachine(var Uninstaller, InstallDir: String): Boolean;
 var
-  InstallDir: string;
+  Cmd, Loc: String;
 begin
-  Result := RegQueryStringValue(HKLM, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{7A6E8E2C-5C1F-4D3B-9B7A-2E6F4C8B1D90}_is1', 'InstallLocation', InstallDir);
+  Result := False;
+  Uninstaller := '';
+  InstallDir := '';
+  Cmd := '';
+  if RegQueryStringValue(HKLM64, OldUninstallKey, 'UninstallString', Cmd) or
+     RegQueryStringValue(HKLM, OldUninstallKey, 'UninstallString', Cmd) or
+     RegQueryStringValue(HKLM32, OldUninstallKey, 'UninstallString', Cmd) then
+  begin
+    Uninstaller := RemoveQuotes(Trim(Cmd));
+    if FileExists(Uninstaller) then
+    begin
+      Loc := '';
+      if RegQueryStringValue(HKLM64, OldUninstallKey, 'InstallLocation', Loc) or
+         RegQueryStringValue(HKLM, OldUninstallKey, 'InstallLocation', Loc) or
+         RegQueryStringValue(HKLM32, OldUninstallKey, 'InstallLocation', Loc) then
+        InstallDir := Loc;
+      Result := True;
+    end;
+  end;
 end;
 
-function InitializeSetup(): Boolean;
+{ 自动卸载旧版（Program Files 中的按机器安装版本）。返回 True 表示没有旧版或卸载成功 }
+function UninstallOldPerMachine(): Boolean;
+var
+  Uninstaller, InstallDir, Params: String;
+  ResultCode: Integer;
+  Ok: Boolean;
 begin
   Result := True;
-  if OldPerMachineInstalled() and not WizardSilent then
+  if not QueryOldPerMachine(Uninstaller, InstallDir) then
+    exit;
+  Log('Found old per-machine install, uninstaller: ' + Uninstaller + ' dir: ' + InstallDir);
+  Params := '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART';
+  Ok := False;
+  ResultCode := -1;
+  if IsAdmin then
+    Ok := Exec(Uninstaller, Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode)
+  else
+    Ok := ShellExec('runas', Uninstaller, Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Log(Format('Old uninstaller executed=%d, exit code=%d', [Ord(Ok), ResultCode]));
+  if (not Ok) or (ResultCode <> 0) then
   begin
-    MsgBox('检测到旧版本安装在 Program Files 目录中。' + #13#10 +
-      '新版本将安装到当前用户目录（无需管理员权限，后续可静默自动更新）。' + #13#10 +
-      '安装完成后，请到 Windows“设置 → 应用”中卸载旧版 Quick小A。', mbInformation, MB_OK);
+    Result := False;
+    exit;
   end;
+  Sleep(600);
+  if (InstallDir <> '') and DirExists(InstallDir) then
+    DelTree(InstallDir, True, True, True);
+  Log('Old per-machine version uninstalled successfully');
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
+  Uninstalled: Boolean;
 begin
   { 静默结束正在运行的程序，避免文件被占用或弹出“请关闭程序”提示 }
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM QuickXiaoA.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Sleep(400);
+  { 自动卸载旧版（如旧版安装在 Program Files，会请求一次管理员授权） }
+  Uninstalled := UninstallOldPerMachine();
+  if (not Uninstalled) and (not WizardSilent) then
+    MsgBox('未能自动卸载旧版本（可能取消了管理员授权）。' + #13#10 +
+      '新版本仍会继续安装到当前用户目录；如系统中仍存在旧版，请在“设置 → 应用”中手动卸载。', mbInformation, MB_OK);
   Result := '';
 end;
