@@ -282,6 +282,7 @@ def selftest() -> int:
     from app.result_parse import parse_model_output
 
     fields, method = parse_model_output('{"结论": "合格", "风险等级": "低"}')
+    skills.migrate_legacy()
     checks = {
         "app": app.title,
         "version": storage.VERSION,
@@ -300,8 +301,7 @@ def selftest() -> int:
         and checks["styles"]
         and checks["script"]
         and fields.get("结论") == "合格"
-        and checks["agent_tools"] >= 20
-        and checks["agent_skills"] >= 3
+        and checks["agent_tools"] >= 30
         and checks["mcp_tools"] == checks["agent_tools"]
     )
     return 0 if ok else 1

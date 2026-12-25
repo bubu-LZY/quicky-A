@@ -62,7 +62,7 @@ async def lifespan(app: FastAPI):
                 path.unlink()
             except OSError:
                 pass
-    skills.ensure_default_skills()
+    skills.migrate_legacy()
     scheduler.start()
     yield
     try:
@@ -1021,7 +1021,34 @@ async def agent_file(cid: str, name: str):
 
 @app.get("/api/agent/skills")
 async def agent_list_skills() -> dict[str, Any]:
-    return {"skills": skills.list_skills(), "defaults": [item["id"] for item in skills.DEFAULT_SKILLS]}
+    return {"skills": skills.list_skills()}
+
+
+@app.post("/api/agent/skills/import")
+async def agent_import_skill(file: UploadFile = File(...)) -> dict[str, Any]:
+    """导入用户自己的技能包（zip / tar.gz），自动解包并解析 SKILL.md 与包内全部文件。"""
+    name = Path(file.filename or "").name
+    try:
+        data = await file.read(skills.MAX_PACKAGE_BYTES + 1)
+    finally:
+        await file.close()
+    try:
+        item = await asyncio.to_thread(skills.import_skill_package, name, data)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"skill": item}
+
+
+@app.get("/api/agent/skills/{skill_id}/file")
+async def agent_get_skill_file(skill_id: str, path: str = Query(...)) -> dict[str, Any]:
+    """自由查看技能包内任意文本文件的内容。"""
+    try:
+        item = skills.read_skill_file(skill_id, path, 60000)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if item.get("binary"):
+        raise HTTPException(status_code=400, detail="这是二进制文件，无法以文本预览；可在智能体对话中通过 run_skill_script / run_python 使用")
+    return {"file": item}
 
 
 @app.get("/api/agent/skills/{skill_id}")

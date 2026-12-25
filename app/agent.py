@@ -923,41 +923,142 @@ async def tool_run_python(ctx: TurnContext, args: dict[str, Any]) -> Any:
 
 # ── 技能 ──────────────────────────────────────────────────────────────
 
-@_tool("list_skills", "列出可用技能（skill）及其说明。", {})
+@_tool("list_skills", "列出已安装的技能包（名称、说明、文件数量与大小）。用户请求与某个技能匹配时，会自动选用对应技能。", {})
 async def tool_list_skills(ctx: TurnContext, args: dict[str, Any]) -> Any:
-    return {"skills": skills.list_skills()}
+    items = skills.list_skills()
+    return {"total": len(items), "skills": items}
 
 
-@_tool("read_skill", "读取指定技能的完整执行步骤。用户提到某个技能时，先读取并严格按步骤执行。", {"skill": {"type": "string", "description": "技能 ID 或名称"}}, ["skill"])
+@_tool(
+    "read_skill",
+    "读取指定技能的 SKILL.md：技能说明、执行步骤，以及技能包内全部文件清单（参考文档、脚本等）和技能目录路径。决定使用某个技能前先调用本工具。",
+    {"skill": {"type": "string", "description": "技能 ID 或名称"}},
+    ["skill"],
+)
 async def tool_read_skill(ctx: TurnContext, args: dict[str, Any]) -> Any:
     item = skills.read_skill(_text(args.get("skill"), 120))
     if item is None:
+        raise AgentError(f"技能不存在：{args.get('skill')}，可先调用 list_skills 查看已安装的技能")
+    return {
+        "skill": {
+            "id": item.get("id"),
+            "name": item.get("name"),
+            "description": item.get("description"),
+            "content": item.get("content"),
+            "files": item.get("files") or [],
+            "path": item.get("path"),
+            "source": item.get("source"),
+            "updated_at": item.get("updated_at"),
+        }
+    }
+
+
+@_tool(
+    "list_skill_files",
+    "列出技能包内的全部文件（相对路径与大小），用于了解技能附带哪些参考资料、模板与脚本。",
+    {"skill": {"type": "string", "description": "技能 ID 或名称"}},
+    ["skill"],
+)
+async def tool_list_skill_files(ctx: TurnContext, args: dict[str, Any]) -> Any:
+    item = skills.read_skill(_text(args.get("skill"), 120))
+    if item is None:
         raise AgentError(f"技能不存在：{args.get('skill')}，可先调用 list_skills 查看")
-    return {"skill": {k: item.get(k) for k in ("id", "name", "description", "content", "updated_at")}}
+    return {"skill": item.get("id"), "name": item.get("name"), "files": item.get("files") or []}
+
+
+@_tool(
+    "read_skill_file",
+    "读取技能包内的文本文件（参考文档、规则、模板、配置、脚本源码等），路径相对于技能根目录，如 references/rules.md。",
+    {
+        "skill": {"type": "string", "description": "技能 ID 或名称"},
+        "path": {"type": "string", "description": "技能包内文件路径（相对技能根目录）"},
+        "max_chars": {"type": "integer", "description": "最多读取字符数，默认 12000，最大 60000"},
+    },
+    ["skill", "path"],
+)
+async def tool_read_skill_file(ctx: TurnContext, args: dict[str, Any]) -> Any:
+    try:
+        return skills.read_skill_file(
+            _text(args.get("skill"), 120),
+            args.get("path"),
+            _clamp_int(args.get("max_chars"), 12000, 200, 60000),
+        )
+    except ValueError as exc:
+        raise AgentError(str(exc))
+
+
+@_tool(
+    "run_skill_script",
+    "运行技能包内的 Python 脚本（如 scripts/report.py）。脚本以当前会话工作目录为工作目录执行，可通过环境变量 SKILL_DIR 访问技能包内其他文件；脚本生成的文件会作为 artifacts 返回。",
+    {
+        "skill": {"type": "string", "description": "技能 ID 或名称"},
+        "script": {"type": "string", "description": "相对技能根目录的脚本路径，如 scripts/report.py"},
+        "timeout_seconds": {"type": "integer", "description": "超时秒数，默认 60，最大 300"},
+    },
+    ["skill", "script"],
+)
+async def tool_run_skill_script(ctx: TurnContext, args: dict[str, Any]) -> Any:
+    key = _text(args.get("skill"), 120)
+    script_rel = _text(args.get("script"), 400) or "scripts/run.py"
+    try:
+        script_path = skills.skill_file_path(key, script_rel)
+        root = skills.skill_root(key)
+    except ValueError as exc:
+        raise AgentError(str(exc))
+    if script_path.suffix.lower() != ".py":
+        raise AgentError("目前仅支持运行技能包内的 .py 脚本；其他脚本请读取后自行编写 run_python 代码执行")
+    timeout = _clamp_int(args.get("timeout_seconds"), 60, 1, 300)
+    started = time.time()
+    result = await asyncio.to_thread(
+        code_runner.execute_code,
+        script_path,
+        ctx.workspace,
+        float(timeout),
+        {"SKILL_DIR": str(root)},
+    )
+    artifacts = []
+    for item in list_workspace_files(ctx.conversation_id, limit=200):
+        try:
+            mtime = (ctx.workspace / item["name"]).stat().st_mtime
+        except OSError:
+            continue
+        if mtime >= started - 1.0:
+            artifacts.append({"name": item["name"], "size": item["size"], "url": item["url"]})
+    result["artifacts"] = artifacts[:30]
+    for item in artifacts:
+        if not any(a.get("url") == item["url"] for a in ctx.artifacts):
+            ctx.artifacts.append(item)
+    result["skill"] = key
+    result["script"] = script_rel
+    result["skill_dir"] = str(root)
+    return result
 
 
 @_tool(
     "save_skill",
-    "新建或更新技能（不传 skill_id 则按名称生成新技能）。",
+    "新建或更新一个技能包中的 SKILL.md（不传 skill_id 则新建，传 skill_id 则更新该技能的说明；不会删除包内已有文件）。",
     {
         "skill_id": {"type": "string", "description": "要更新的技能 ID（可选）"},
         "name": {"type": "string"},
         "description": {"type": "string"},
-        "content": {"type": "string", "description": "技能执行步骤（Markdown）"},
+        "content": {"type": "string", "description": "SKILL.md 正文（Markdown 执行步骤）"},
     },
     ["name", "content"],
 )
 async def tool_save_skill(ctx: TurnContext, args: dict[str, Any]) -> Any:
-    item = skills.save_skill(
-        _text(args.get("name"), 120),
-        _text(args.get("description"), 300),
-        str(args.get("content") or ""),
-        _text(args.get("skill_id"), 80),
-    )
+    try:
+        item = skills.save_skill(
+            _text(args.get("name"), 120),
+            _text(args.get("description"), 300),
+            str(args.get("content") or ""),
+            _text(args.get("skill_id"), 80),
+        )
+    except ValueError as exc:
+        raise AgentError(str(exc))
     return {"skill": {k: item.get(k) for k in ("id", "name", "description", "updated_at")}}
 
 
-@_tool("delete_skill", "删除技能（不可恢复）。", {"skill_id": {"type": "string"}}, ["skill_id"])
+@_tool("delete_skill", "删除技能包（不可恢复；用户明确要求删除某个技能时使用）。", {"skill_id": {"type": "string"}}, ["skill_id"])
 async def tool_delete_skill(ctx: TurnContext, args: dict[str, Any]) -> Any:
     ok = skills.delete_skill(_text(args.get("skill_id"), 80))
     if not ok:
@@ -979,7 +1080,7 @@ async def tool_list_schedules(ctx: TurnContext, args: dict[str, Any]) -> Any:
     {
         "name": {"type": "string", "description": "任务名称"},
         "prompt": {"type": "string", "description": "到点后发送给智能体的指令"},
-        "skill": {"type": "string", "description": "要使用的技能 ID 或名称（可选）"},
+        "skill": {"type": "string", "description": "指定优先使用的技能 ID 或名称（可选；留空则由智能体根据指令自动匹配已安装技能）"},
         "mode": {"type": "string", "description": "daily 或 interval，默认 daily"},
         "daily_time": {"type": "string", "description": "HH:MM，daily 模式必填，默认 09:00"},
         "weekdays": {"type": "array", "items": {"type": "integer"}, "description": "每周几执行（1=周一 … 7=周日），不传表示每天"},
@@ -1046,9 +1147,14 @@ async def tool_update_schedule(ctx: TurnContext, args: dict[str, Any]) -> Any:
     target = next((item for item in items if item.get("id") == sid), None)
     if target is None:
         raise AgentError(f"定时任务不存在：{sid}")
-    for key in ("name", "prompt", "skill", "mode", "daily_time"):
+    for key in ("name", "prompt", "mode", "daily_time"):
         if key in args and args[key] not in (None, ""):
             target[key] = _text(args[key], 20000)
+    if "skill" in args and args["skill"] is not None:
+        new_skill = _text(args.get("skill"), 120)
+        if new_skill and skills.read_skill(new_skill) is None:
+            raise AgentError(f"技能不存在：{new_skill}")
+        target["skill"] = new_skill
     if "weekdays" in args:
         target["weekdays"] = schedules.normalize_weekdays(args.get("weekdays"))
     if "interval_minutes" in args:
@@ -1166,22 +1272,24 @@ def _system_prompt(conv: dict[str, Any], skill_item: Optional[dict[str, Any]], c
         "1. 管理跑批任务：查询任务、创建并启动跑批（支持单模型/双模型、套用模板、直接传入表格数据）、等待任务、暂停/继续/停止/删除、读取结果与失败明细。",
         "2. 管理质检模板、运行设置、表格文件；读取任意本地表格并预览。",
         "3. 用 run_python 编写并执行 Python 代码，在工作目录生成报告（HTML/Markdown）、数据文件与可视化图片；环境没有 pandas/numpy/matplotlib，请用标准库统计并手写 SVG/HTML，位图可用 PIL。",
-        "4. 管理技能（skill）与定时任务；通过 MCP 工具调用本程序全部能力。",
+        "4. 管理用户自己安装的技能包与定时任务（包括通过对话创建、修改、取消定时任务）；通过 MCP 工具调用本程序全部能力。",
         "",
-        "可用技能：",
+        "已安装技能（用户自行导入的技能包；系统不内置任何技能）：",
         skills.skill_prompt_summary(),
         "",
         "规则：",
         "- 涉及真实数据时先调用工具，不要编造任务 ID、文件名或统计数字。",
-        "- 用户指定技能或用例符合某技能时，先调用 read_skill 读取完整步骤并严格按步骤执行。",
-        "- run_python 生成的文件会出现在返回的 artifacts 中；回复时用 Markdown 链接给出访问地址，例如 [report.html](/api/agent/files/" + cid + "/report.html)。",
+        "- 不要在回复里假设技能内容：需要知道某个技能做什么时调用 read_skill；需要参考文档、模板或脚本时调用 list_skill_files / read_skill_file。",
+        "- 当用户请求与某个已安装技能的名称或描述相匹配时，主动调用 read_skill 读取该技能并按步骤执行；需要运行技能自带脚本时使用 run_skill_script（可通过环境变量 SKILL_DIR 访问技能包内其他文件）；没有匹配技能时直接使用通用工具完成。",
+        "- 用户要求设置/修改/取消定时任务时，直接调用 create_schedule / update_schedule / delete_schedule / list_schedules 工具完成，并在执行后向用户确认结果。",
+        "- run_python 或 run_skill_script 生成的文件会出现在返回的 artifacts 中；回复时用 Markdown 链接给出访问地址，例如 [report.html](/api/agent/files/" + cid + "/report.html)。",
         "- 删除任务、删除技能、修改设置等破坏性操作只在用户明确要求时执行。",
         "- 最终回复使用简体中文和 Markdown，结论先行、简洁清晰。",
     ]
     if skill_item:
         lines += [
             "",
-            f"本次任务指定使用技能《{skill_item.get('name')}》（id: {skill_item.get('id')}），必须严格按以下步骤执行：",
+            f"用户本次指定优先使用技能《{skill_item.get('name')}》（id: {skill_item.get('id')}，技能目录：{skill_item.get('path')}）。请按以下 SKILL.md 执行，需要时用 read_skill_file / run_skill_script 访问技能包内文件：",
             str(skill_item.get("content") or ""),
         ]
     return "\n".join(lines)
@@ -1315,13 +1423,10 @@ async def _run_turn(cid: str, content: str, skill: str) -> None:
     ctx = TurnContext(conversation_id=cid, workspace=workspace_dir(cid))
 
     skill_item = skills.read_skill(skill) if skill else None
+    # 明确指定的技能已被删除时不再报错，退回自动匹配已安装技能
     if skill and skill_item is None:
-        assistant_msg["status"] = "error"
-        assistant_msg["error"] = f"技能不存在：{skill}"
-        assistant_msg["content"] = f"找不到技能「{skill}」，请先确认技能列表。"
+        conv["skill"] = ""
         write_conversation(conv)
-        RUNNING.pop(cid, None)
-        return
 
     client: Optional[AsyncOpenAI] = None
     http_client: Optional[httpx.AsyncClient] = None

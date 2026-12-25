@@ -1514,3 +1514,10 @@ html.dark .agent-msg.user .agent-bubble { color: #1c1c1e; }
 }
 .md-code pre code { background: transparent; padding: 0; border-radius: 0; font-size: inherit; }
 .md hr + h1, .md hr + h2, .md hr + h3 { margin-top: 8px; }
+
+.agent-card-meta { font-size: 11px; color: var(--faint); margin-top: 4px; }
+.skill-files { display: flex; flex-wrap: wrap; gap: 6px; max-height: 120px; overflow-y: auto; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); }
+.skill-file-chip { border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); padding: 4px 8px; font-size: 11.5px; font-family: var(--mono); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+.skill-file-chip:hover, .skill-file-chip.active { border-color: var(--accent); color: var(--accent); }
+.skill-file-chip span { color: var(--faint); font-size: 10.5px; }
+.skill-preview { margin: 0; max-height: 220px; overflow: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--text); font-family: var(--mono); font-size: 11.5px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }

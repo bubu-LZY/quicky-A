@@ -2518,7 +2518,7 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
     $("agent-title").textContent = conv?.title || "新对话";
     $("agent-sub").textContent = conv?.running
       ? "智能体正在执行…"
-      : (conv?.skill ? `技能：${skillLabel(conv.skill)}` : "告诉智能体要做什么，或选择一个技能按固定步骤执行");
+      : (conv?.skill ? `技能：${skillLabel(conv.skill)}` : "告诉智能体要做什么，或导入自己的技能包后按技能步骤执行");
     const stick = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 160;
     if (!conv || !(conv.messages || []).length) {
       renderAgentEmpty();
@@ -2703,27 +2703,40 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
     if (item) selectAgentConversation(item.dataset.conv);
   });
 
-  // ── 智能体：技能管理 ────────────────────────────────
+  // ── 智能体：技能包管理 ──────────────────────────────
   async function openAgentSkills() {
     await loadAgentSkills();
     let editing = "";
+    let currentFiles = [];
     const body = `<div class="agent-modal-wrap">
       <div class="agent-modal-list" id="agent-skill-list"></div>
       <div class="agent-form">
+        <div class="agent-form-actions" style="margin-bottom:10px">
+          <button class="btn btn-primary btn-sm" id="skill-import-btn" type="button">导入技能包（.zip / .tar.gz）</button>
+          <input type="file" id="skill-import-file" accept=".zip,.tar.gz,.tgz,.tar" hidden>
+          <button class="btn btn-secondary btn-sm" id="skill-reset-btn" type="button">新建技能</button>
+        </div>
         <div class="agent-form-row">
           <div class="field"><label>技能名称</label><input class="input" id="skill-name" placeholder="例如：风险对话分析"></div>
-          <div class="field"><label>一句话说明</label><input class="input" id="skill-desc" placeholder="描述这个技能做什么"></div>
+          <div class="field"><label>一句话说明</label><input class="input" id="skill-desc" placeholder="描述这个技能做什么，便于智能体自动匹配"></div>
         </div>
-        <div class="field"><label>执行步骤（Markdown）</label><textarea class="input" id="skill-content" rows="9" placeholder="1. 调用 list_tasks 获取最近任务&#10;2. 调用 run_python 生成 report.html"></textarea></div>
+        <div class="field"><label>SKILL.md 执行步骤（Markdown）</label><textarea class="input" id="skill-content" rows="8" placeholder="1. 调用工具获取任务与数据&#10;2. 按 references/ 中规范分析&#10;3. 调用 run_python 生成 report.html"></textarea></div>
+        <div class="field" id="skill-files-field" hidden>
+          <label>技能包内文件（点击自由查看）</label>
+          <div class="skill-files" id="skill-files"></div>
+        </div>
+        <div class="field" id="skill-preview-field" hidden>
+          <label id="skill-preview-title">文件内容</label>
+          <pre class="skill-preview" id="skill-preview"></pre>
+        </div>
         <div class="agent-form-actions">
-          <button class="btn btn-secondary btn-sm" id="skill-reset-btn" type="button">新建技能</button>
-          <button class="btn btn-primary btn-sm" id="skill-save-btn" type="button">保存技能</button>
+          <button class="btn btn-primary btn-sm" id="skill-save-btn" type="button">保存 SKILL.md</button>
         </div>
       </div>
     </div>`;
     openModal({
-      title: "技能管理",
-      subtitle: "技能是可复用的执行步骤：对话时选择技能，或在定时任务中指定技能，智能体会严格按步骤调用工具",
+      title: "技能包管理",
+      subtitle: "程序不内置任何技能。导入你自己的 .zip / .tar.gz 技能包（需含 SKILL.md），解包后智能体可自由查看包内文档、脚本与资料，并按技能智能调用运行",
       body,
       wide: true,
       onMount(root) {
@@ -2731,12 +2744,45 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
         const nameEl = root.querySelector("#skill-name");
         const descEl = root.querySelector("#skill-desc");
         const contentEl = root.querySelector("#skill-content");
+        const filesField = root.querySelector("#skill-files-field");
+        const filesEl = root.querySelector("#skill-files");
+        const previewField = root.querySelector("#skill-preview-field");
+        const previewTitle = root.querySelector("#skill-preview-title");
+        const previewEl = root.querySelector("#skill-preview");
+        const importBtn = root.querySelector("#skill-import-btn");
+        const importInput = root.querySelector("#skill-import-file");
+
+        const renderFiles = () => {
+          if (!editing || !currentFiles.length) {
+            filesField.hidden = true;
+            previewField.hidden = true;
+            return;
+          }
+          filesField.hidden = false;
+          filesEl.innerHTML = currentFiles
+            .map((f) => `<button class="skill-file-chip${f.path.toLowerCase() === "skill.md" ? " active" : ""}" type="button" data-skill-file="${escapeHtml(f.path)}">${escapeHtml(f.path)} <span>${fmtSize(f.size)}</span></button>`)
+            .join("");
+        };
+        const showFile = async (sid, rel) => {
+          try {
+            const data = await api(`/api/agent/skills/${encodeURIComponent(sid)}/file?path=${encodeURIComponent(rel)}`);
+            previewTitle.textContent = `${rel}（${fmtSize(data.file.size)}）`;
+            previewEl.textContent = data.file.content + (data.file.truncated ? "\n\n…（内容较长，已截断；智能体可通过 read_skill_file 分段读取）" : "");
+            previewField.hidden = false;
+          } catch (err) {
+            toast(err.message, "err");
+          }
+        };
         const fill = (skill) => {
           editing = skill ? skill.id : "";
           nameEl.value = skill?.name || "";
           descEl.value = skill?.description || "";
           contentEl.value = skill?.content || "";
+          currentFiles = skill?.files || [];
+          previewField.hidden = true;
+          renderFiles();
           renderList();
+          if (editing && currentFiles.length) showFile(editing, "SKILL.md");
         };
         const renderList = () => {
           const items = state.agent.skills || [];
@@ -2747,42 +2793,67 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
                     <div class="agent-card-main">
                       <div class="agent-card-title">${escapeHtml(s.name)} <span class="agent-card-id">${escapeHtml(s.id)}</span></div>
                       <div class="agent-card-desc">${escapeHtml(s.description || "无说明")}</div>
+                      <div class="agent-card-meta">${s.file_count || 1} 个文件 · ${fmtSize(s.size || 0)}</div>
                     </div>
                     <div class="agent-card-actions">
-                      <button class="btn btn-secondary btn-sm" data-skill-edit="${escapeHtml(s.id)}" type="button">编辑</button>
+                      <button class="btn btn-secondary btn-sm" data-skill-edit="${escapeHtml(s.id)}" type="button">查看 / 编辑</button>
                       <button class="btn btn-danger btn-sm" data-skill-del="${escapeHtml(s.id)}" type="button">删除</button>
                     </div>
                   </div>`
                 )
                 .join("")
-            : `<div class="agent-card-empty">暂无技能</div>`;
+            : `<div class="agent-card-empty">尚未安装任何技能。点击上方「导入技能包」上传你的 .zip / .tar.gz 技能包，或新建技能。</div>`;
         };
         const loadOne = async (sid) => {
-          const detail = await api(`/api/agent/skills/${sid}`);
+          const detail = await api(`/api/agent/skills/${encodeURIComponent(sid)}`);
           fill(detail.skill);
         };
         renderList();
         const first = (state.agent.skills || [])[0];
         if (first) loadOne(first.id).catch(() => {});
+
+        importBtn.addEventListener("click", () => importInput.click());
+        importInput.addEventListener("change", async () => {
+          const file = importInput.files?.[0];
+          importInput.value = "";
+          if (!file) return;
+          const form = new FormData();
+          form.append("file", file);
+          try {
+            toast("正在解包分析技能包…", "info");
+            const data = await api("/api/agent/skills/import", { method: "POST", body: form, headers: {} });
+            await loadAgentSkills(true);
+            fill(data.skill);
+            toast(`技能包「${data.skill.name}」已导入（${data.skill.file_count} 个文件）`, "ok");
+          } catch (err) {
+            toast(err.message, "err");
+          }
+        });
         root.querySelector("#skill-reset-btn").addEventListener("click", () => fill(null));
         root.querySelector("#skill-save-btn").addEventListener("click", async () => {
           const payload = { name: nameEl.value.trim(), description: descEl.value.trim(), content: contentEl.value };
           if (!payload.name) return toast("请填写技能名称", "warn");
-          if (!payload.content.trim()) return toast("请填写执行步骤", "warn");
+          if (!payload.content.trim()) return toast("请填写 SKILL.md 执行步骤", "warn");
           try {
             let saved;
             if (editing) {
-              saved = (await api(`/api/agent/skills/${editing}`, { method: "PUT", body: JSON.stringify(payload) })).skill;
+              saved = (await api(`/api/agent/skills/${encodeURIComponent(editing)}`, { method: "PUT", body: JSON.stringify(payload) })).skill;
             } else {
               saved = (await api("/api/agent/skills", { method: "POST", body: JSON.stringify(payload) })).skill;
             }
             await loadAgentSkills(true);
-            editing = saved.id;
+            if (editing) {
+              currentFiles = (await api(`/api/agent/skills/${encodeURIComponent(saved.id)}`)).skill.files || [];
+            }
             fill(saved);
-            toast("技能已保存", "ok");
+            toast("SKILL.md 已保存（技能包内其他文件保持不变）", "ok");
           } catch (err) {
             toast(err.message, "err");
           }
+        });
+        filesEl.addEventListener("click", (event) => {
+          const chip = event.target.closest("[data-skill-file]");
+          if (chip && editing) showFile(editing, chip.dataset.skillFile);
         });
         listEl.addEventListener("click", async (event) => {
           const editBtn = event.target.closest("[data-skill-edit]");
@@ -2793,10 +2864,10 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
           const delBtn = event.target.closest("[data-skill-del]");
           if (delBtn) {
             const skill = (state.agent.skills || []).find((s) => s.id === delBtn.dataset.skillDel);
-            const ok = await confirmDialog("删除技能", `确认删除技能「${skill?.name || ""}」？`, "删除");
+            const ok = await confirmDialog("删除技能", `确认删除技能包「${skill?.name || ""}」及其全部文件？`, "删除");
             if (!ok) return;
             try {
-              await api(`/api/agent/skills/${delBtn.dataset.skillDel}`, { method: "DELETE" });
+              await api(`/api/agent/skills/${encodeURIComponent(delBtn.dataset.skillDel)}`, { method: "DELETE" });
               await loadAgentSkills(true);
               if (editing === delBtn.dataset.skillDel) fill(null);
               else renderList();

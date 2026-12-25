@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import os
 import shutil
@@ -8,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -34,6 +36,7 @@ REPORT_CODE = (
 
 class MockHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    SCHEDULE_ID = ""
 
     def log_message(self, format, *args):  # noqa: A002
         return
@@ -105,6 +108,14 @@ class MockHandler(BaseHTTPRequestHandler):
                 return {"role": "assistant", "content": "已创建跑批任务，任务结果如下：\n\n```json\n" + content[:400] + "\n```"}
             if name == "list_tasks":
                 return {"role": "assistant", "content": "当前任务列表已获取。"}
+            if name == "create_schedule":
+                try:
+                    MockHandler.SCHEDULE_ID = json.loads(content)["schedule"]["id"]
+                except Exception:
+                    pass
+                return {"role": "assistant", "content": "已设置定时任务：\n\n```json\n" + content[:400] + "\n```"}
+            if name == "delete_schedule":
+                return {"role": "assistant", "content": "已取消定时任务。"}
             return {"role": "assistant", "content": "工具调用完成。"}
         if "报告" in user_text:
             code = REPORT_CODE
@@ -153,7 +164,35 @@ class MockHandler(BaseHTTPRequestHandler):
                 "tool_calls": [{
                     "id": "call_skill",
                     "type": "function",
-                    "function": {"name": "read_skill", "arguments": json.dumps({"skill": "quality-report"}, ensure_ascii=False)},
+                    "function": {"name": "read_skill", "arguments": json.dumps({"skill": "demo-skill"}, ensure_ascii=False)},
+                }],
+            }
+        if "设置" in user_text and "定时" in user_text:
+            return {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{
+                    "id": "call_create_sched",
+                    "type": "function",
+                    "function": {
+                        "name": "create_schedule",
+                        "arguments": json.dumps({
+                            "name": "智能体创建的定时任务",
+                            "prompt": "请生成今日质检日报",
+                            "mode": "interval",
+                            "interval_minutes": 30,
+                        }, ensure_ascii=False),
+                    },
+                }],
+            }
+        if "取消" in user_text and "定时" in user_text:
+            return {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{
+                    "id": "call_delete_sched",
+                    "type": "function",
+                    "function": {"name": "delete_schedule", "arguments": json.dumps({"schedule_id": MockHandler.SCHEDULE_ID})},
                 }],
             }
         return {"role": "assistant", "content": "你好，我是 Quick小A 智能体。"}
@@ -232,10 +271,22 @@ def main() -> None:
         })
         assert_true(res.status_code == 200 and res.json()["settings"]["agent_model"] == "mock-agent-model", "保存智能体模型设置")
 
-        # 2) 默认技能
+        # 2) 无内置技能 + 导入用户技能包（解包、自由查看文件）
         data = client.get(f"{base}/api/agent/skills").json()
-        ids = {s["id"] for s in data["skills"]}
-        assert_true({"quality-report", "batch-assistant", "daily-report"} <= ids, "默认技能已预置")
+        assert_true(data["skills"] == [], "启动时不预置任何内置技能")
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("demo-skill/SKILL.md", "---\nname: 演示技能\ndescription: 用于验证技能包解包与运行\n---\n1. 读取 references/rules.md\n2. 运行 scripts/demo.py\n")
+            zf.writestr("demo-skill/references/rules.md", "# 质检规则\n输出简洁报告。\n")
+            zf.writestr("demo-skill/scripts/demo.py", "open('skill_out.txt', 'w', encoding='utf-8').write('skill ran')\nprint('skill ok')\n")
+        imp = client.post(f"{base}/api/agent/skills/import", files={"file": ("demo-skill.zip", buf.getvalue(), "application/zip")})
+        assert_true(imp.status_code == 200 and imp.json()["skill"]["id"] == "demo-skill", "导入 zip 技能包并解包")
+        assert_true(imp.json()["skill"]["file_count"] == 3, "技能包文件清单完整")
+        assert_true(len(client.get(f"{base}/api/agent/skills").json()["skills"]) == 1, "技能列表只含用户导入的技能")
+        skill_md = client.get(f"{base}/api/agent/skills/demo-skill/file", params={"path": "SKILL.md"}).json()["file"]
+        assert_true("演示技能" in skill_md["content"] or "读取 references/rules.md" in skill_md["content"], "自由查看 SKILL.md 正文")
+        rules = client.get(f"{base}/api/agent/skills/demo-skill/file", params={"path": "references/rules.md"}).json()["file"]
+        assert_true("质检规则" in rules["content"], "自由查看技能包内参考文档")
         created = client.post(f"{base}/api/agent/skills", json={"name": "测试技能", "description": "desc", "content": "步骤1\n步骤2"}).json()["skill"]
         assert_true(bool(created.get("id")), "新建技能")
         updated = client.put(f"{base}/api/agent/skills/{created['id']}", json={"content": "新步骤"}).json()["skill"]
@@ -289,9 +340,9 @@ def main() -> None:
         assert_true(len(convs) == 1 and convs[0]["message_count"] >= 8, "会话历史可查看")
         assert_true(client.patch(f"{base}/api/agent/conversations/{cid}", json={"title": "重命名会话"}).json()["conversation"]["title"] == "重命名会话", "会话重命名")
 
-        # 7) 定时任务 CRUD + 立即执行
+        # 7) 定时任务 CRUD + 立即执行 + 通过智能体设置/取消定时任务
         sched = client.post(f"{base}/api/agent/schedules", json={
-            "name": "每日质检", "prompt": "请生成今日质检日报", "skill": "daily-report",
+            "name": "每日质检", "prompt": "请生成今日质检日报", "skill": "demo-skill",
             "mode": "daily", "daily_time": "09:30", "weekdays": [1, 3, 5], "enabled": True,
         }).json()["schedule"]
         assert_true(bool(sched["id"]) and bool(sched["next_run_at"]), "创建定时任务并计算下次执行时间")
@@ -311,6 +362,19 @@ def main() -> None:
         assert_true(scheds[0]["last_status"] == "success" and scheds[0]["last_conversation_id"], "定时任务执行成功并关联会话")
         assert_true(client.delete(f"{base}/api/agent/schedules/{sched['id']}").json()["ok"], "删除定时任务")
 
+        res = client.post(f"{base}/api/agent/conversations/{cid}/messages", json={"content": "帮我设置定时任务"})
+        assert_true(res.status_code == 200, "通过智能体设置定时任务")
+        conv = wait_turn(client, base, cid)
+        step = next((s for s in conv["messages"][-1]["steps"] if s["name"] == "create_schedule"), None)
+        assert_true(step is not None and step["ok"], "智能体调用 create_schedule 成功")
+        assert_true(len(client.get(f"{base}/api/agent/schedules").json()["schedules"]) == 1, "智能体创建的定时任务已保存")
+        res = client.post(f"{base}/api/agent/conversations/{cid}/messages", json={"content": "取消这个定时任务"})
+        assert_true(res.status_code == 200, "通过智能体取消定时任务")
+        conv = wait_turn(client, base, cid)
+        step = next((s for s in conv["messages"][-1]["steps"] if s["name"] == "delete_schedule"), None)
+        assert_true(step is not None and step["ok"], "智能体调用 delete_schedule 成功")
+        assert_true(client.get(f"{base}/api/agent/schedules").json()["schedules"] == [], "定时任务已取消")
+
         # 8) MCP：HTTP JSON-RPC
         init = client.post(f"{base}/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "test", "version": "0.1"}}}).json()
         assert_true(init["result"]["serverInfo"]["name"] == "quick-xiaoa", "MCP initialize")
@@ -318,12 +382,16 @@ def main() -> None:
         assert_true(note.status_code == 202, "MCP 通知返回 202")
         listed = client.post(f"{base}/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).json()["result"]["tools"]
         names = {t["name"] for t in listed}
-        for required in ("list_tasks", "create_batch_task", "get_task_results", "run_python", "read_table", "save_table", "save_template", "update_settings", "create_schedule"):
+        for required in ("list_tasks", "create_batch_task", "get_task_results", "run_python", "read_table", "save_table", "save_template", "update_settings", "create_schedule", "delete_schedule", "read_skill_file", "run_skill_script"):
             assert_true(required in names, f"MCP 工具包含 {required}")
         call = client.post(f"{base}/mcp", json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "get_task", "arguments": {"task_id": tid}}}).json()["result"]
         assert_true(call["isError"] is False and "completed" in call["content"][0]["text"], "MCP 调用 get_task")
         call = client.post(f"{base}/mcp", json={"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "create_batch_task", "arguments": {"rows": [{"对话": "hi"}], "prompt": "质检", "expected_fields": ["结论"]}}}).json()["result"]
         assert_true(call["isError"] is False and "created" in call["content"][0]["text"], "MCP 直接传表格数据发起跑批")
+        call = client.post(f"{base}/mcp", json={"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "read_skill_file", "arguments": {"skill": "demo-skill", "path": "references/rules.md"}}}).json()["result"]
+        assert_true(call["isError"] is False and "质检规则" in call["content"][0]["text"], "MCP 自由读取技能包内文件")
+        call = client.post(f"{base}/mcp", json={"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "run_skill_script", "arguments": {"skill": "demo-skill", "script": "scripts/demo.py"}}}).json()["result"]
+        assert_true(call["isError"] is False and "skill ok" in call["content"][0]["text"], "MCP 运行技能包内脚本")
 
         # 9) 删除会话清理产物
         assert_true(client.delete(f"{base}/api/agent/conversations/{cid}").json()["ok"], "删除会话")

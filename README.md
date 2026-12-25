@@ -4,7 +4,7 @@
 
 # Quick小A
 
-本地运行的批量质检工具：上传表格 → 写清提示词 → 自动并发调用大模型 → 解析为结构化结果并导出 Excel。内置 **AI 智能体**（对话式调用工具、按技能执行、写代码生成报告与图表）、**MCP 服务**、定时任务、模板库，支持**单模型 / 双模型质检**，并可通过局域网、Tailscale、EasyTier 等网卡访问界面。
+本地运行的批量质检工具：上传表格 → 写清提示词 → 自动并发调用大模型 → 解析为结构化结果并导出 Excel。内置 **AI 智能体**（对话式调用工具、按用户导入的技能包执行、写代码生成报告与图表）、**MCP 服务**、定时任务、模板库，支持**单模型 / 双模型质检**，并可通过局域网、Tailscale、EasyTier 等网卡访问界面。
 
 ## 功能特性
 
@@ -18,8 +18,8 @@
 | 任务控制 | 暂停 / 继续 / 停止 / 删除；刷新或重启后自动标记中断任务 |
 | 模板与快速选择 | 模板保存接口地址、密钥、模型、提示词与运行参数；新建跑批页可直接快速选择模型与模板 |
 | 网络访问 | 自动识别局域网、Tailscale、EasyTier、ZeroTier 等网卡，勾选后主界面显示可访问地址，点击即复制 |
-| AI 智能体 | 对话式完成取数、分析、写代码生成报告；支持历史会话、技能（Skill）、定时任务、产物预览与 Markdown 渲染 |
-| 智能体工具 | 29 个工具，覆盖跑批任务、结果读取、模板、设置、表格读写、Python 代码执行、技能与定时任务（与 MCP 工具完全一致） |
+| AI 智能体 | 对话式完成取数、分析、写代码生成报告；支持历史会话、用户导入的技能包、定时任务、产物预览与 Markdown 渲染 |
+| 智能体工具 | 32 个工具，覆盖跑批任务、结果读取、模板、设置、表格读写、Python 代码执行、技能包浏览与运行、定时任务（与 MCP 工具完全一致） |
 | MCP 服务 | HTTP（`POST /mcp`）与 stdio 两种接入方式，外部 MCP 客户端可调用本程序全部能力 |
 | 代码执行 | `run_python` 在会话独立目录中由子进程执行，带超时控制，打包后无需本机安装 Python |
 | 定时任务 | 每天 / 每周固定时间，或每隔 N 分钟；到点自动新建会话执行指定指令与技能 |
@@ -73,15 +73,38 @@
 
 - “分析最近完成的跑批任务，生成一份 HTML 分析报告”
 - “用 `examples/对话质检测试数据.csv` 发起一次双模型质检，完成后汇总合格率”
-- “帮我建一个每天 9 点执行的定时任务，按‘每日质检日报’技能生成报告”
+- “帮我建一个每天 9 点执行的定时任务，按我导入的「每日质检日报」技能生成报告；周五下午 6 点取消这个任务”
 - “把当前结果里不合格的记录整理成 CSV 表格”
 
 智能体工作方式：
 
-1. **选技能（可选）**：预置技能有 `quality-report`（质检结果分析报告）、`batch-assistant`（表格跑批助手）、`daily-report`（每日质检日报），可在“技能”弹窗中查看、新增、修改、删除。选中技能后，智能体会读取并严格按技能步骤执行。
-2. **调用工具**：多轮函数调用（function calling），所有工具与 MCP 工具一致，共 29 个。
+1. **技能包（不内置任何技能）**：在“技能包管理”中导入你自己的 `.zip` / `.tar.gz` 技能包（包内需含 `SKILL.md`，可附带 `references/`、`scripts/`、`assets/` 等任意文件）。解包后可在界面逐个点击自由查看文件内容；智能体会先 `list_skills` 匹配，再 `read_skill` / `read_skill_file` 自主阅读说明与资料，必要时用 `run_skill_script` 运行包内 Python 脚本，而不是固定套用预置流程。也可以直接新建/编辑 `SKILL.md`。
+2. **调用工具**：多轮函数调用（function calling），所有工具与 MCP 工具一致，共 32 个。
 3. **写代码出报告**：`run_python` 在会话工作目录 `data/agent_files/<会话ID>/` 中执行 Python 代码，返回 stdout / stderr 与本次生成的文件（artifacts）。回复中的文件会显示为可点击卡片，图片可直接预览。运行环境只保证 Python 标准库与 Pillow，不依赖 pandas / numpy / matplotlib，适合用标准库统计并手写 HTML / SVG 图表。
 4. **成果保存**：每段对话的消息、工具步骤、产物都会持久化，重启后仍可在历史会话中查看。
+5. **对话管理定时任务**：直接对智能体说“每天 9 点执行……”“每 2 小时……”“取消/停用/修改某个定时任务”，它会调用 `create_schedule` / `update_schedule` / `delete_schedule` 完成，也可在“定时任务”弹窗中手动管理。
+
+### 技能包格式示例
+
+```text
+my-skill.zip
+└── my-skill/
+    ├── SKILL.md              # 必需：front-matter name/description + 执行步骤
+    ├── references/rules.md   # 可选：参考资料、规范、模板
+    └── scripts/report.py     # 可选：可由 run_skill_script 执行的脚本
+```
+
+`SKILL.md` 示例：
+
+```markdown
+---
+name: 质检日报
+description: 汇总最近跑批结果并输出 HTML 日报
+---
+1. 调用 list_tasks 找到最近完成的跑批任务
+2. 调用 get_task_results 读取结果，按 references/rules.md 的口径统计
+3. 调用 run_python 生成 report.html
+```
 
 > 提示：智能体建议选用支持工具调用（function calling）的模型；可在“设置 → 智能体模型”中单独配置。
 
@@ -94,7 +117,7 @@
 | 运行设置 | `get_settings` `update_settings` |
 | 表格与文件 | `read_table` `save_table` `list_files` `read_file` |
 | 代码执行 | `run_python` |
-| 技能 | `list_skills` `read_skill` `save_skill` `delete_skill` |
+| 技能包 | `list_skills` `read_skill` `list_skill_files` `read_skill_file` `run_skill_script` `save_skill` `delete_skill` |
 | 定时任务 | `list_schedules` `create_schedule` `update_schedule` `delete_schedule` |
 
 ## MCP 服务
@@ -138,7 +161,7 @@ QuickXiaoA.exe --mcp
 │   ├── network.py         # 网卡识别与可访问地址生成
 │   ├── agent.py           # AI 智能体：工具注册、会话存储、函数调用循环
 │   ├── code_runner.py     # run_python 代码执行子进程
-│   ├── skills.py          # 技能（Skill）存储与预置技能
+│   ├── skills.py          # 用户技能包解包、浏览与运行支持（不内置技能）
 │   ├── schedules.py       # 定时任务存储与下次执行时间计算
 │   ├── scheduler.py       # 定时任务后台调度
 │   ├── mcp_server.py      # MCP 服务（HTTP / stdio）

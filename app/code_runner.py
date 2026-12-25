@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import subprocess
 import sys
 import time
 import traceback
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 MAX_OUTPUT = 20000
 
@@ -59,16 +60,24 @@ def child_main(script_path: str, result_path: str) -> int:
     return code
 
 
-def execute_code(script_path: Path, cwd: Path, timeout: float = 60.0) -> dict[str, Any]:
-    """父进程调用：启动子进程执行脚本，返回执行结果。"""
-    result_path = script_path.with_suffix(".result.json")
-    if result_path.exists():
-        try:
-            result_path.unlink()
-        except OSError:
-            pass
+def execute_code(
+    script_path: Path,
+    cwd: Path,
+    timeout: float = 60.0,
+    env: Optional[dict[str, str]] = None,
+) -> dict[str, Any]:
+    """父进程调用：启动子进程执行脚本，返回执行结果。
+
+    result 文件放在工作目录的 .scripts 下，不会污染脚本所在目录（例如技能包目录）。
+    """
+    scripts_dir = cwd / ".scripts"
+    scripts_dir.mkdir(parents=True, exist_ok=True)
+    result_path = scripts_dir / f"{script_path.stem}.{int(time.time() * 1000)}.result.json"
     started = time.monotonic()
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    run_env = os.environ.copy()
+    if env:
+        run_env.update({str(k): str(v) for k, v in env.items()})
     try:
         proc = subprocess.run(
             _child_cmd(script_path, result_path),
@@ -76,8 +85,10 @@ def execute_code(script_path: Path, cwd: Path, timeout: float = 60.0) -> dict[st
             capture_output=True,
             timeout=timeout,
             creationflags=creationflags,
+            env=run_env,
         )
     except subprocess.TimeoutExpired:
+        _cleanup(result_path)
         return {
             "ok": False,
             "stdout": "",
@@ -86,6 +97,7 @@ def execute_code(script_path: Path, cwd: Path, timeout: float = 60.0) -> dict[st
             "duration": round(time.monotonic() - started, 3),
         }
     except Exception as exc:
+        _cleanup(result_path)
         return {
             "ok": False,
             "stdout": "",
@@ -98,9 +110,11 @@ def execute_code(script_path: Path, cwd: Path, timeout: float = 60.0) -> dict[st
             data = json.loads(result_path.read_text(encoding="utf-8"))
             if isinstance(data, dict):
                 data.setdefault("duration", round(time.monotonic() - started, 3))
+                _cleanup(result_path)
                 return data
         except Exception:
             pass
+    _cleanup(result_path)
     stdout = (proc.stdout or b"").decode("utf-8", "ignore")[-4000:]
     stderr = (proc.stderr or b"").decode("utf-8", "ignore")[-4000:]
     return {
@@ -110,3 +124,11 @@ def execute_code(script_path: Path, cwd: Path, timeout: float = 60.0) -> dict[st
         "error": "" if proc.returncode == 0 else f"子进程退出码 {proc.returncode}",
         "duration": round(time.monotonic() - started, 3),
     }
+
+
+def _cleanup(path: Path) -> None:
+    try:
+        if path.exists():
+            path.unlink()
+    except OSError:
+        pass
