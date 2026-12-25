@@ -1123,9 +1123,18 @@ def _schedule_payload(payload: dict[str, Any], existing: Optional[dict[str, Any]
     daily_time = _text(base.get("daily_time"), 10) or "09:00"
     if not re.match(r"^\d{1,2}:\d{2}$", daily_time):
         raise HTTPException(status_code=400, detail="执行时间格式应为 HH:MM")
-    skill = _text(base.get("skill"), 120)
-    if skill and skills.read_skill(skill) is None:
-        raise HTTPException(status_code=400, detail=f"技能不存在：{skill}")
+    skill = _text(base.get("skill"), 300)
+    skill_ids: list[str] = []
+    for part in re.split(r"[,，;；\s]+", skill):
+        if not part.strip():
+            continue
+        found = skills.read_skill(part.strip())
+        if found is None:
+            raise HTTPException(status_code=400, detail=f"技能不存在：{part.strip()}")
+        sid = str(found["id"])
+        if sid not in skill_ids:
+            skill_ids.append(sid)
+    skill = ",".join(skill_ids)
     return {
         "name": name,
         "prompt": prompt,

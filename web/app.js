@@ -2385,31 +2385,116 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
     "分析最近完成的跑批任务，生成一份 HTML 分析报告",
     "用对话数据发起一次双模型质检并汇总结果",
     "查看当前定时任务和可用技能",
+    "/质检日报 /风险分析 汇总今日结果并生成报告（需先导入对应技能包）",
   ];
 
   function skillLabel(key) {
     if (!key) return "";
-    const found = (state.agent.skills || []).find((s) => s.id === key || s.name === key);
-    return found ? found.name : key;
+    return String(key).split(/[,，]/).map((k) => k.trim()).filter(Boolean).map((k) => {
+      const found = (state.agent.skills || []).find((s) => s.id === k || s.name === k);
+      return found ? found.name : k;
+    }).join(" · ");
   }
 
-  function renderAgentSkillOptions(selected) {
+  const SKILL_TRIGGER_RE = /(?:^|[\s（(【[「《])\/([^\s/，,。；;、）)】]」》]*)$/;
+
+  function renderAgentSkillChips() {
+    const box = $("agent-skill-chips");
+    if (!box) return;
     const skills = state.agent.skills || [];
-    const sel = selected || "";
-    return [`<option value="">不使用技能</option>`]
-      .concat(skills.map((s) => `<option value="${escapeHtml(s.id)}"${s.id === sel || s.name === sel ? " selected" : ""}>${escapeHtml(s.name)}</option>`))
-      .join("");
+    if (!skills.length) {
+      box.classList.add("hidden");
+      box.innerHTML = "";
+      return;
+    }
+    box.classList.remove("hidden");
+    box.innerHTML = `<span class="agent-skill-chips-label">可用技能（点击插入 / 引用，可多选）：</span>` +
+      skills.map((s) => `<button class="agent-skill-chip" type="button" data-insert-skill="${escapeHtml(s.name)}" title="${escapeHtml(s.description || "")}">/${escapeHtml(s.name)}</button>`).join("");
+  }
+
+  function hideSkillMenu() {
+    const menu = $("agent-skill-menu");
+    if (menu) {
+      menu.classList.add("hidden");
+      menu.innerHTML = "";
+    }
+    state.agent.skillMenu = null;
+  }
+
+  function updateSkillMenu() {
+    const input = $("agent-input");
+    const menu = $("agent-skill-menu");
+    if (!input || !menu) return;
+    const cursor = input.selectionStart || 0;
+    const before = input.value.slice(0, cursor);
+    const match = before.match(SKILL_TRIGGER_RE);
+    if (!match) {
+      hideSkillMenu();
+      return;
+    }
+    const query = match[1].toLowerCase();
+    const start = cursor - match[1].length - 1;
+    const items = (state.agent.skills || []).filter((s) =>
+      !query || String(s.name).toLowerCase().includes(query) || String(s.id).toLowerCase().includes(query)
+    );
+    if (!items.length) {
+      hideSkillMenu();
+      return;
+    }
+    const prev = state.agent.skillMenu;
+    const index = prev && prev.start === start ? Math.min(prev.index, items.length - 1) : 0;
+    state.agent.skillMenu = { start, end: cursor, items, index };
+    menu.innerHTML = items.map((s, i) => `<button class="agent-skill-menu-item${i === index ? " active" : ""}" type="button" data-pick-skill="${escapeHtml(s.name)}">
+      <span class="agent-skill-menu-name">/${escapeHtml(s.name)}</span>
+      <span class="agent-skill-menu-desc">${escapeHtml(s.description || s.id)}</span>
+    </button>`).join("");
+    menu.classList.remove("hidden");
+  }
+
+  function applySkillPick(name, replaceRange) {
+    const input = $("agent-input");
+    if (!input) return;
+    const token = "/" + name + " ";
+    const start = replaceRange ? replaceRange.start : (input.selectionStart || input.value.length);
+    const end = replaceRange ? replaceRange.end : (input.selectionEnd || input.value.length);
+    input.value = input.value.slice(0, start) + token + input.value.slice(end);
+    const pos = start + token.length;
+    input.focus();
+    input.setSelectionRange(pos, pos);
+    hideSkillMenu();
+    autoGrowAgentInput();
+  }
+
+  function handleSkillMenuKey(event) {
+    const menu = state.agent.skillMenu;
+    const el = $("agent-skill-menu");
+    if (!menu || !el || el.classList.contains("hidden")) return false;
+    if (event.key === "ArrowDown") {
+      menu.index = (menu.index + 1) % menu.items.length;
+      updateSkillMenu();
+      return true;
+    }
+    if (event.key === "ArrowUp") {
+      menu.index = (menu.index - 1 + menu.items.length) % menu.items.length;
+      updateSkillMenu();
+      return true;
+    }
+    if (event.key === "Enter" || event.key === "Tab") {
+      applySkillPick(menu.items[menu.index].name, { start: menu.start, end: menu.end });
+      return true;
+    }
+    if (event.key === "Escape") {
+      hideSkillMenu();
+      return true;
+    }
+    return false;
   }
 
   async function loadAgentSkills(silent) {
     try {
       const data = await api("/api/agent/skills");
       state.agent.skills = data.skills || [];
-      const select = $("agent-skill-select");
-      if (select) {
-        const current = select.value;
-        select.innerHTML = renderAgentSkillOptions(current);
-      }
+      renderAgentSkillChips();
       return state.agent.skills;
     } catch (err) {
       if (!silent) toast(err.message, "err");
@@ -2455,7 +2540,7 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
     box.innerHTML = `<div class="agent-empty">
       <div class="agent-empty-icon">${SVG("spark")}</div>
       <div class="agent-empty-title">开始新的对话</div>
-      <div class="agent-empty-desc">我可以调用工具查看跑批任务、读取结果、写代码生成报告与图表；也可以选择技能按固定步骤执行，或交给定时任务自动运行。</div>
+      <div class="agent-empty-desc">我可以调用工具查看跑批任务、读取结果、写代码生成报告与图表；在消息里输入 / 可引用一个或多个你导入的技能包，也可交给定时任务自动运行。</div>
       <div class="agent-prompts">
         ${AGENT_PROMPTS.map((p) => `<button class="agent-prompt" type="button" data-agent-prompt="${escapeHtml(p)}">${escapeHtml(p)}</button>`).join("")}
       </div>
@@ -2487,7 +2572,10 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
 
   function agentMessageHtml(msg) {
     if (msg.role === "user") {
-      const skill = msg.skill ? `<div class="agent-msg-meta">技能：${escapeHtml(skillLabel(msg.skill))}</div>` : "";
+      const skillKeys = Array.isArray(msg.skills) && msg.skills.length
+        ? msg.skills
+        : (msg.skill ? String(msg.skill).split(/[,，]/).filter(Boolean) : []);
+      const skill = skillKeys.length ? `<div class="agent-msg-meta">技能：${escapeHtml(skillLabel(skillKeys.join(",")))}</div>` : "";
       return `<div class="agent-msg user"><div class="agent-msg-body"><div class="agent-bubble">${escapeHtml(msg.content || "").replace(/\n/g, "<br>")}</div>${skill}</div></div>`;
     }
     const steps = msg.steps || [];
@@ -2518,7 +2606,7 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
     $("agent-title").textContent = conv?.title || "新对话";
     $("agent-sub").textContent = conv?.running
       ? "智能体正在执行…"
-      : (conv?.skill ? `技能：${skillLabel(conv.skill)}` : "告诉智能体要做什么，或导入自己的技能包后按技能步骤执行");
+      : "在消息中输入 / 调用技能，可一次引用多个技能（如 /质检日报 /风险分析）";
     const stick = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 160;
     if (!conv || !(conv.messages || []).length) {
       renderAgentEmpty();
@@ -2566,14 +2654,13 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
     if (!state.agent.loaded) {
       state.agent.loaded = true;
       await Promise.all([loadAgentSkills(true), loadAgentConversations(true)]);
-      const select = $("agent-skill-select");
-      if (select) select.innerHTML = renderAgentSkillOptions(select.value);
     } else {
       loadAgentConversations(true);
+      loadAgentSkills(true);
     }
     if (!state.agent.current) {
       $("agent-title").textContent = "新对话";
-      $("agent-sub").textContent = "告诉智能体要做什么，或选择一个技能按固定步骤执行";
+      $("agent-sub").textContent = "在消息中输入 / 调用技能，可一次引用多个技能（如 /质检日报 /风险分析）";
       renderAgentEmpty();
       $("agent-stop-btn").classList.add("hidden");
       $("agent-send-btn").disabled = false;
@@ -2591,8 +2678,6 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
     try {
       const data = await api(`/api/agent/conversations/${cid}`);
       state.agent.current = data.conversation;
-      const status = data.conversation.skill || "";
-      $("agent-skill-select").innerHTML = renderAgentSkillOptions(status);
       applyAgentConversation(data.conversation);
       if (data.conversation.running) startAgentPolling();
       else stopAgentPolling();
@@ -2605,7 +2690,7 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
   function newAgentConversation() {
     stopAgentPolling();
     state.agent.current = null;
-    $("agent-skill-select").innerHTML = renderAgentSkillOptions("");
+    hideSkillMenu();
     applyAgentConversation(null);
     renderAgentConversations();
     $("agent-input").focus();
@@ -2627,12 +2712,12 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
         cur = created.conversation;
         state.agent.current = cur;
       }
-      const skill = $("agent-skill-select").value || "";
+      hideSkillMenu();
       input.value = "";
       autoGrowAgentInput();
       const res = await api(`/api/agent/conversations/${cur.id}/messages`, {
         method: "POST",
-        body: JSON.stringify({ content: text, skill }),
+        body: JSON.stringify({ content: text }),
       });
       applyAgentConversation(res.conversation);
       startAgentPolling();
@@ -2666,11 +2751,42 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
       toast(err.message, "err");
     }
   });
-  $("agent-input").addEventListener("input", autoGrowAgentInput);
+  $("agent-input").addEventListener("input", () => {
+    autoGrowAgentInput();
+    updateSkillMenu();
+  });
+  $("agent-input").addEventListener("click", updateSkillMenu);
+  $("agent-input").addEventListener("blur", () => setTimeout(hideSkillMenu, 120));
   $("agent-input").addEventListener("keydown", (event) => {
+    if (handleSkillMenuKey(event)) {
+      event.preventDefault();
+      return;
+    }
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       sendAgentMessage();
+    }
+  });
+  $("agent-skill-chips").addEventListener("click", (event) => {
+    const chip = event.target.closest("[data-insert-skill]");
+    if (!chip) return;
+    const input = $("agent-input");
+    if (document.activeElement === input) {
+      applySkillPick(chip.dataset.insertSkill);
+    } else {
+      const base = input.value.trimEnd();
+      input.value = (base ? base + " " : "") + "/" + chip.dataset.insertSkill + " ";
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+      autoGrowAgentInput();
+    }
+  });
+  $("agent-skill-menu").addEventListener("mousedown", (event) => {
+    const item = event.target.closest("[data-pick-skill]");
+    if (item) {
+      event.preventDefault();
+      const menu = state.agent.skillMenu;
+      applySkillPick(item.dataset.pickSkill, menu ? { start: menu.start, end: menu.end } : null);
     }
   });
   $("agent-messages").addEventListener("click", (event) => {
@@ -3135,6 +3251,7 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
   }
 
   $("agent-skills-btn").addEventListener("click", openAgentSkills);
+  $("agent-skills-shortcut").addEventListener("click", openAgentSkills);
   $("agent-schedules-btn").addEventListener("click", () =>
     openAgentSchedules(async (cid) => {
       document.querySelectorAll(".modal-backdrop [data-close]").forEach((btn) => btn.click());

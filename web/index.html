@@ -435,13 +435,15 @@
             <div class="agent-main-head">
               <div class="agent-title-wrap">
                 <div class="agent-title" id="agent-title">新对话</div>
-                <div class="agent-sub" id="agent-sub">告诉智能体要做什么，或选择一个技能按固定步骤执行</div>
+                <div class="agent-sub" id="agent-sub">在消息中输入 / 调用技能，可一次引用多个技能（如 /质检日报 /风险分析）</div>
               </div>
-              <select class="select agent-skill-select" id="agent-skill-select" title="本次对话使用的技能"></select>
+              <button class="btn btn-secondary btn-sm" id="agent-skills-shortcut" type="button" title="导入与管理技能包">技能包</button>
             </div>
             <div class="agent-messages" id="agent-messages"></div>
             <div class="agent-composer">
-              <textarea class="input agent-input" id="agent-input" rows="2" placeholder="例如：分析最近完成的跑批任务并生成 HTML 报告；或：用这份表格发起双模型质检并汇总结果（Enter 发送，Shift+Enter 换行）"></textarea>
+              <div class="agent-skill-chips hidden" id="agent-skill-chips"></div>
+              <div class="agent-skill-menu hidden" id="agent-skill-menu"></div>
+              <textarea class="input agent-input" id="agent-input" rows="2" placeholder="例如：/质检日报 /风险分析 汇总今日结果并生成报告；输入 / 可补全技能（Enter 发送，Shift+Enter 换行）"></textarea>
               <div class="agent-composer-actions">
                 <span class="agent-hint" id="agent-hint">智能体会调用 MCP 工具取数、执行技能、编写代码生成报告</span>
                 <button class="btn btn-secondary btn-sm hidden" id="agent-stop-btn" type="button"><svg><use href="#i-stop"/></svg>停止</button>

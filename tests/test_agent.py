@@ -147,6 +147,19 @@ class MockHandler(BaseHTTPRequestHandler):
                     },
                 }],
             }
+        if "多技能" in user_text:
+            system = str(messages[0].get("content") or "") if messages else ""
+            if "DEMO_SKILL_BODY" in system and "EXTRA_SKILL_BODY" in system:
+                return {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [{
+                        "id": "call_skills",
+                        "type": "function",
+                        "function": {"name": "list_skills", "arguments": "{}"},
+                    }],
+                }
+            return {"role": "assistant", "content": "MISSING_SKILLS"}
         if "列" in user_text:
             return {
                 "role": "assistant",
@@ -276,7 +289,7 @@ def main() -> None:
         assert_true(data["skills"] == [], "启动时不预置任何内置技能")
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-            zf.writestr("demo-skill/SKILL.md", "---\nname: 演示技能\ndescription: 用于验证技能包解包与运行\n---\n1. 读取 references/rules.md\n2. 运行 scripts/demo.py\n")
+            zf.writestr("demo-skill/SKILL.md", "---\nname: 演示技能\ndescription: 用于验证技能包解包与运行\n---\nDEMO_SKILL_BODY\n1. 读取 references/rules.md\n2. 运行 scripts/demo.py\n")
             zf.writestr("demo-skill/references/rules.md", "# 质检规则\n输出简洁报告。\n")
             zf.writestr("demo-skill/scripts/demo.py", "open('skill_out.txt', 'w', encoding='utf-8').write('skill ran')\nprint('skill ok')\n")
         imp = client.post(f"{base}/api/agent/skills/import", files={"file": ("demo-skill.zip", buf.getvalue(), "application/zip")})
@@ -284,9 +297,14 @@ def main() -> None:
         assert_true(imp.json()["skill"]["file_count"] == 3, "技能包文件清单完整")
         assert_true(len(client.get(f"{base}/api/agent/skills").json()["skills"]) == 1, "技能列表只含用户导入的技能")
         skill_md = client.get(f"{base}/api/agent/skills/demo-skill/file", params={"path": "SKILL.md"}).json()["file"]
-        assert_true("演示技能" in skill_md["content"] or "读取 references/rules.md" in skill_md["content"], "自由查看 SKILL.md 正文")
+        assert_true("DEMO_SKILL_BODY" in skill_md["content"] or "读取 references/rules.md" in skill_md["content"], "自由查看 SKILL.md 正文")
         rules = client.get(f"{base}/api/agent/skills/demo-skill/file", params={"path": "references/rules.md"}).json()["file"]
         assert_true("质检规则" in rules["content"], "自由查看技能包内参考文档")
+        buf2 = io.BytesIO()
+        with zipfile.ZipFile(buf2, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("extra-skill/SKILL.md", "---\nname: 附加技能\ndescription: 与演示技能组合使用\n---\nEXTRA_SKILL_BODY\n输出附加汇总。\n")
+        imp2 = client.post(f"{base}/api/agent/skills/import", files={"file": ("extra-skill.zip", buf2.getvalue(), "application/zip")})
+        assert_true(imp2.status_code == 200 and imp2.json()["skill"]["id"] == "extra-skill", "导入第二个技能包")
         created = client.post(f"{base}/api/agent/skills", json={"name": "测试技能", "description": "desc", "content": "步骤1\n步骤2"}).json()["skill"]
         assert_true(bool(created.get("id")), "新建技能")
         updated = client.put(f"{base}/api/agent/skills/{created['id']}", json={"content": "新步骤"}).json()["skill"]
@@ -334,6 +352,16 @@ def main() -> None:
         res = client.post(f"{base}/api/agent/conversations/{cid}/messages", json={"content": "按技能来"})
         conv = wait_turn(client, base, cid)
         assert_true(conv["messages"][-1]["steps"][-1]["name"] == "read_skill", "read_skill 工具可用")
+
+        # 5.5) 仅用 /技能名 引用多个技能，全部 SKILL.md 注入本次任务
+        res = client.post(f"{base}/api/agent/conversations/{cid}/messages", json={"content": "/演示技能 /附加技能 多技能协作处理"})
+        assert_true(res.status_code == 200, "发送多技能斜杠引用消息")
+        conv = wait_turn(client, base, cid)
+        last = conv["messages"][-1]
+        assert_true(last.get("content") != "MISSING_SKILLS", "多个引用技能的 SKILL.md 均注入 system prompt")
+        assert_true(last["steps"][-1]["name"] == "list_skills", "多技能消息正常完成回合")
+        assert_true(conv["messages"][-2].get("skills") == ["demo-skill", "extra-skill"], "消息保存全部斜杠引用技能")
+        assert_true(conv.get("skills") == ["demo-skill", "extra-skill"], "会话记录当前引用的全部技能")
 
         # 6) 历史会话列表 + 重命名 + 停止
         convs = client.get(f"{base}/api/agent/conversations").json()["conversations"]

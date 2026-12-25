@@ -24,6 +24,75 @@ MAX_STEPS = 12
 MAX_TOOL_RESULT_CHARS = 12000
 MAX_TOOL_CALLS_PER_TURN = 24
 
+_SKILL_REF_BOUNDARY_BEFORE = set(" \t\r\n（(【[「《“\"'")
+_SKILL_REF_BOUNDARY_AFTER = set(" \t\r\n，,。；;、）)】]」》”\"':：!！?？")
+
+
+def parse_skill_refs(content: str, explicit_skill: str = "") -> list[str]:
+    """解析消息中通过 /技能名 引用的全部技能（支持一条消息多个技能）。
+
+    同时兼容外部调用（如定时任务）传入的 skill 参数；技能名按长度优先匹配，
+    因此支持包含空格或中文的技能名，且不会把普通文件路径误判为技能。
+    """
+    text = str(content or "")
+    candidates: list[tuple[str, str]] = []
+    for item in skills.list_skills():
+        for key in (item.get("id"), item.get("name")):
+            if key:
+                candidates.append((str(key), str(item["id"])))
+    candidates.sort(key=lambda pair: len(pair[0]), reverse=True)
+
+    found: list[str] = []
+
+    def add(sid: str) -> None:
+        if sid and sid not in found:
+            found.append(sid)
+
+    for key, sid in candidates:
+        prefix = "/"
+        start = 0
+        while True:
+            pos = text.find(prefix + key, start)
+            if pos < 0:
+                break
+            before = text[pos - 1] if pos > 0 else ""
+            if before and before not in _SKILL_REF_BOUNDARY_BEFORE:
+                start = pos + 1
+                continue
+            end = pos + len(prefix) + len(key)
+            after = text[end] if end < len(text) else ""
+            if after and after not in _SKILL_REF_BOUNDARY_AFTER:
+                start = pos + 1
+                continue
+            add(sid)
+            start = end
+
+    for raw in re.split(r"[,，;；\s]+", str(explicit_skill or "")):
+        if not raw.strip():
+            continue
+        item = skills.read_skill(raw.strip())
+        if item:
+            add(str(item["id"]))
+    return found
+
+
+def _normalize_skill_list(raw: Any, limit: int = 300) -> str:
+    """把逗号/空格分隔的多个技能名或 ID 规范化为技能 ID 列表字符串。"""
+    text = str(raw or "")
+    if len(text) > limit:
+        raise AgentError("技能列表过长")
+    ids: list[str] = []
+    for part in re.split(r"[,，;；\s]+", text):
+        if not part.strip():
+            continue
+        item = skills.read_skill(part.strip())
+        if item is None:
+            raise AgentError(f"技能不存在：{part.strip()}")
+        sid = str(item["id"])
+        if sid not in ids:
+            ids.append(sid)
+    return ",".join(ids)
+
 
 class AgentError(ValueError):
     pass
@@ -160,6 +229,7 @@ def conversation_public(conv: dict[str, Any]) -> dict[str, Any]:
         "id": cid,
         "title": conv.get("title") or "新对话",
         "skill": conv.get("skill") or "",
+        "skills": conv.get("skills") or [],
         "created_at": conv.get("created_at") or "",
         "updated_at": conv.get("updated_at") or "",
         "running": is_running(cid),
@@ -1076,11 +1146,11 @@ async def tool_list_schedules(ctx: TurnContext, args: dict[str, Any]) -> Any:
 
 @_tool(
     "create_schedule",
-    "创建定时任务：到点后智能体自动执行 prompt（可同时指定 skill）。支持 daily（每日/每周几固定时间）和 interval（每隔 N 分钟）两种模式。",
+    "创建定时任务：到点后智能体自动执行 prompt（可同时指定多个技能，或在 prompt 中用 /技能名 引用）。支持 daily（每日/每周几固定时间）和 interval（每隔 N 分钟）两种模式。",
     {
         "name": {"type": "string", "description": "任务名称"},
         "prompt": {"type": "string", "description": "到点后发送给智能体的指令"},
-        "skill": {"type": "string", "description": "指定优先使用的技能 ID 或名称（可选；留空则由智能体根据指令自动匹配已安装技能）"},
+        "skill": {"type": "string", "description": "指定一个或多个技能 ID 或名称，多个用逗号分隔（可选；也可在 prompt 中用 /技能名 引用；留空则由智能体自动匹配）"},
         "mode": {"type": "string", "description": "daily 或 interval，默认 daily"},
         "daily_time": {"type": "string", "description": "HH:MM，daily 模式必填，默认 09:00"},
         "weekdays": {"type": "array", "items": {"type": "integer"}, "description": "每周几执行（1=周一 … 7=周日），不传表示每天"},
@@ -1097,9 +1167,7 @@ async def tool_create_schedule(ctx: TurnContext, args: dict[str, Any]) -> Any:
     mode = _text(args.get("mode"), 20) or "daily"
     if mode not in {"daily", "interval"}:
         raise AgentError("mode 只能是 daily 或 interval")
-    skill = _text(args.get("skill"), 120)
-    if skill and skills.read_skill(skill) is None:
-        raise AgentError(f"技能不存在：{skill}")
+    skill = _normalize_skill_list(args.get("skill"), 300)
     now = storage.now_iso()
     item: dict[str, Any] = {
         "id": storage.new_id(),
@@ -1151,10 +1219,7 @@ async def tool_update_schedule(ctx: TurnContext, args: dict[str, Any]) -> Any:
         if key in args and args[key] not in (None, ""):
             target[key] = _text(args[key], 20000)
     if "skill" in args and args["skill"] is not None:
-        new_skill = _text(args.get("skill"), 120)
-        if new_skill and skills.read_skill(new_skill) is None:
-            raise AgentError(f"技能不存在：{new_skill}")
-        target["skill"] = new_skill
+        target["skill"] = _normalize_skill_list(args["skill"])
     if "weekdays" in args:
         target["weekdays"] = schedules.normalize_weekdays(args.get("weekdays"))
     if "interval_minutes" in args:
@@ -1262,7 +1327,7 @@ def _content_text(message: Any) -> str:
     return ""
 
 
-def _system_prompt(conv: dict[str, Any], skill_item: Optional[dict[str, Any]], cid: str) -> str:
+def _system_prompt(conv: dict[str, Any], skill_items: list[dict[str, Any]], cid: str) -> str:
     now = _dt.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
     lines = [
         "你是 Quick小A 内置的 AI 智能体，运行在用户的电脑上，帮助用户完成对话质检相关的一切工作。",
@@ -1279,19 +1344,28 @@ def _system_prompt(conv: dict[str, Any], skill_item: Optional[dict[str, Any]], c
         "",
         "规则：",
         "- 涉及真实数据时先调用工具，不要编造任务 ID、文件名或统计数字。",
-        "- 不要在回复里假设技能内容：需要知道某个技能做什么时调用 read_skill；需要参考文档、模板或脚本时调用 list_skill_files / read_skill_file。",
-        "- 当用户请求与某个已安装技能的名称或描述相匹配时，主动调用 read_skill 读取该技能并按步骤执行；需要运行技能自带脚本时使用 run_skill_script（可通过环境变量 SKILL_DIR 访问技能包内其他文件）；没有匹配技能时直接使用通用工具完成。",
+        "- 用户可在消息中通过 /技能名 同时引用多个技能（例如“/质检日报 /风险分析 汇总今日结果”）；被引用的技能正文会完整附在下方，必须按全部引用技能的步骤协作执行，不要只挑其中一个；若多个技能都产出文件，在回复中分别给出链接。",
+        "- 用户没有用 / 引用技能时，可先调用 list_skills 查看，再按名称/描述主动匹配一个或多个技能并调用 read_skill；需要参考文档、模板或脚本时调用 list_skill_files / read_skill_file。",
+        "- 需要运行技能自带脚本时使用 run_skill_script（可通过环境变量 SKILL_DIR 访问技能包内其他文件）；没有匹配技能时直接使用通用工具完成。",
         "- 用户要求设置/修改/取消定时任务时，直接调用 create_schedule / update_schedule / delete_schedule / list_schedules 工具完成，并在执行后向用户确认结果。",
         "- run_python 或 run_skill_script 生成的文件会出现在返回的 artifacts 中；回复时用 Markdown 链接给出访问地址，例如 [report.html](/api/agent/files/" + cid + "/report.html)。",
         "- 删除任务、删除技能、修改设置等破坏性操作只在用户明确要求时执行。",
         "- 最终回复使用简体中文和 Markdown，结论先行、简洁清晰。",
     ]
-    if skill_item:
-        lines += [
-            "",
-            f"用户本次指定优先使用技能《{skill_item.get('name')}》（id: {skill_item.get('id')}，技能目录：{skill_item.get('path')}）。请按以下 SKILL.md 执行，需要时用 read_skill_file / run_skill_script 访问技能包内文件：",
-            str(skill_item.get("content") or ""),
-        ]
+    if skill_items:
+        lines += ["", "本条消息用户引用的技能（全部均需执行；可结合工具与代码完成）："]
+        for idx, item in enumerate(skill_items, 1):
+            body = str(item.get("content") or "")
+            if len(body) > 12000:
+                body = body[:12000] + "\n…（SKILL.md 过长，请用 read_skill_file 分段读取）"
+            file_list = "、".join(str(f.get("path")) for f in (item.get("files") or [])[:30]) or "无"
+            lines += [
+                f"【技能 {idx}】《{item.get('name')}》（id: {item.get('id')}，目录：{item.get('path')}）",
+                "SKILL.md：",
+                body,
+                f"包内文件：{file_list}",
+                "",
+            ]
     return "\n".join(lines)
 
 
@@ -1342,16 +1416,20 @@ def _tool_result_summary(name: str, result: Any, ok: bool) -> str:
     return "完成"
 
 
-def _append_user_turn(conv: dict[str, Any], content: str, skill: str = "") -> None:
+def _append_user_turn(conv: dict[str, Any], content: str, skill_refs: list[str]) -> None:
     now = storage.now_iso()
-    if not conv.get("messages"):
-        title = re.sub(r"\s+", " ", content).strip()
-        if conv.get("title") in ("", "新对话") and title:
-            conv["title"] = title[:40]
-    conv["messages"].append({"id": storage.new_id(), "role": "user", "content": content, "ts": now, "skill": skill})
+    title = re.sub(r"\s+", " ", content).strip()
+    if not conv.get("messages") and conv.get("title") in ("", "新对话") and title:
+        conv["title"] = title[:40]
+    refs = [str(s) for s in skill_refs if s]
+    conv["messages"].append({
+        "id": storage.new_id(), "role": "user", "content": content,
+        "ts": now, "skill": refs[0] if refs else "", "skills": refs,
+    })
     conv["history"].append({"role": "user", "content": content})
-    if not conv.get("skill") and skill:
-        conv["skill"] = skill
+    if refs:
+        conv["skills"] = refs
+        conv["skill"] = ",".join(refs)
     conv["messages"].append({
         "id": storage.new_id(),
         "role": "assistant",
@@ -1375,9 +1453,10 @@ def start_turn(cid: str, content: str, skill: str = "") -> dict[str, Any]:
     if not content:
         raise AgentError("请输入内容")
     _llm_config()  # 提前校验密钥与模型
-    _append_user_turn(conv, content, skill)
+    skill_refs = parse_skill_refs(content, skill)
+    _append_user_turn(conv, content, skill_refs)
     write_conversation(conv)
-    task = asyncio.create_task(_run_turn(cid, content, skill))
+    task = asyncio.create_task(_run_turn(cid, content, skill_refs))
     RUNNING[cid] = task
     conv = read_conversation(cid) or conv
     return conversation_public(conv)
@@ -1402,7 +1481,7 @@ async def run_turn_sync(cid: str, content: str, skill: str = "") -> dict[str, An
     }
 
 
-async def _run_turn(cid: str, content: str, skill: str) -> None:
+async def _run_turn(cid: str, content: str, skill_refs: list[str]) -> None:
     conv = read_conversation(cid)
     if conv is None:
         RUNNING.pop(cid, None)
@@ -1422,10 +1501,15 @@ async def _run_turn(cid: str, content: str, skill: str) -> None:
     snapshot_len = max(0, len(history) - 1)  # 去掉本轮刚追加的 user 消息后作为回滚点
     ctx = TurnContext(conversation_id=cid, workspace=workspace_dir(cid))
 
-    skill_item = skills.read_skill(skill) if skill else None
-    # 明确指定的技能已被删除时不再报错，退回自动匹配已安装技能
-    if skill and skill_item is None:
-        conv["skill"] = ""
+    skill_items = []
+    for sid in skill_refs:
+        item = skills.read_skill(sid)
+        if item:
+            skill_items.append(item)
+    # 引用过的技能已被删除时不再报错，退回自动匹配已安装技能
+    if skill_refs and len(skill_items) < len(skill_refs):
+        conv["skills"] = [str(item["id"]) for item in skill_items]
+        conv["skill"] = ",".join(conv["skills"])
         write_conversation(conv)
 
     client: Optional[AsyncOpenAI] = None
@@ -1436,7 +1520,7 @@ async def _run_turn(cid: str, content: str, skill: str) -> None:
     try:
         cfg = _llm_config()
         client, http_client = _make_client(cfg)
-        system_prompt = _system_prompt(conv, skill_item, cid)
+        system_prompt = _system_prompt(conv, skill_items, cid)
         for step_index in range(MAX_STEPS):
             messages = [{"role": "system", "content": system_prompt}] + _trim_history(history)
             kwargs: dict[str, Any] = {

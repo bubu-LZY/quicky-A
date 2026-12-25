@@ -1395,7 +1395,6 @@ html:not(.dark) .card { border-color: #e6ded6; }
 .agent-title-wrap { min-width: 0; }
 .agent-title { font-size: 15px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .agent-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.agent-skill-select { height: 32px; padding: 0 28px 0 10px; font-size: 12.5px; max-width: 190px; flex: none; }
 .agent-messages { flex: 1; padding: 18px; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; max-height: calc(100vh - 330px); min-height: 360px; }
 .agent-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px; padding: 40px 16px; color: var(--muted); margin: auto 0; }
 .agent-empty-icon { width: 48px; height: 48px; border-radius: 15px; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; }
@@ -1521,3 +1520,14 @@ html.dark .agent-msg.user .agent-bubble { color: #1c1c1e; }
 .skill-file-chip:hover, .skill-file-chip.active { border-color: var(--accent); color: var(--accent); }
 .skill-file-chip span { color: var(--faint); font-size: 10.5px; }
 .skill-preview { margin: 0; max-height: 220px; overflow: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--text); font-family: var(--mono); font-size: 11.5px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+
+.agent-composer { position: relative; }
+.agent-skill-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.agent-skill-chips-label { font-size: 11px; color: var(--faint); }
+.agent-skill-chip { border: 1px solid var(--line); border-radius: 7px; background: var(--field); color: var(--accent); padding: 2px 7px; font-size: 11px; font-family: var(--mono); cursor: pointer; }
+.agent-skill-chip:hover { border-color: var(--accent); background: var(--accent-softer); }
+.agent-skill-menu { position: absolute; left: 16px; right: 16px; bottom: calc(100% - 8px); z-index: 30; max-height: 240px; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: 0 12px 32px rgba(0,0,0,.18); padding: 5px; display: flex; flex-direction: column; gap: 2px; }
+.agent-skill-menu-item { display: flex; gap: 10px; align-items: baseline; text-align: left; border: 0; border-radius: 8px; background: transparent; color: var(--text); padding: 7px 9px; cursor: pointer; }
+.agent-skill-menu-item:hover, .agent-skill-menu-item.active { background: var(--accent-softer); }
+.agent-skill-menu-name { font-family: var(--mono); font-size: 12px; font-weight: 650; color: var(--accent); flex: none; }
+.agent-skill-menu-desc { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
