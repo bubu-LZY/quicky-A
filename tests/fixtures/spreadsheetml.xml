@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+ xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+ <Worksheet ss:Name="报告">
+  <Table>
+   <Row><Cell><Data ss:Type="String">编号</Data></Cell><Cell><Data ss:Type="String">城市</Data></Cell><Cell><Data ss:Type="String">结论</Data></Cell></Row>
+   <Row><Cell><Data ss:Type="String">M001</Data></Cell><Cell><Data ss:Type="String">北京</Data></Cell><Cell><Data ss:Type="String">合格</Data></Cell></Row>
+   <Row><Cell ss:Index="1"><Data ss:Type="String">M002</Data></Cell><Cell><Data ss:Type="String">上海</Data></Cell><Cell><Data ss:Type="String">不合格</Data></Cell></Row>
+  </Table>
+ </Worksheet>
+</Workbook>

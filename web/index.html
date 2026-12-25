@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Quick小A</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <symbol id="i-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z" fill="currentColor" stroke="none"/><path d="M18.5 15.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9.9-2.1Z" fill="currentColor" stroke="none" opacity=".55"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
+  <symbol id="i-sheet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M3.5 9.5h17M3.5 15h17M9.5 9.5V20M15 9.5V20"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3.5 7.5 12 12l8.5-4.5L12 3Z"/><path d="m3.5 12 8.5 4.5 8.5-4.5M3.5 16.5 12 21l8.5-4.5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5.5v13l10-6.5L8 5.5Z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5.5h3v13H8zM13 5.5h3v13h-3z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0 4-4m-4 4-4-4"/><path d="M5 18.5h14"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 7h15M9 7V4.5h6V7M7 7l.8 12a1.5 1.5 0 0 0 1.5 1.4h5.4a1.5 1.5 0 0 0 1.5-1.4L17 7"/><path d="M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.2 4.2L19 7"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 3.3 19.5h17.4L12 4Z"/><path d="M12 10v4.5M12 17.2v.1"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.1"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></symbol>
+  <symbol id="i-chev-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-chev-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-arrow-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m0 0 6-6m-6 6 6 6"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15.5" r="4"/><path d="m11 12.5 8.5-8.5M16.5 7l2 2M14.5 9l2 2"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14.5a4.5 4.5 0 0 0 6.4 0l2.1-2.1a4.5 4.5 0 0 0-6.4-6.4L11 7.1"/><path d="M14 9.5a4.5 4.5 0 0 0-6.4 0l-2.1 2.1a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="6.5" width="11" height="11" rx="2.5"/><rect x="9.5" y="9.5" width="5" height="5" rx="1.2"/><path d="M9 3v3.5M15 3v3.5M9 17.5V21M15 17.5V21M3 9h3.5M3 15h3.5M17.5 9H21M17.5 15H21"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5V10H14"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 12S6 6.5 12 6.5 21.2 12 21.2 12 18 17.5 12 17.5 2.8 12 2.8 12Z"/><circle cx="12" cy="12" r="2.7"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4l16 16"/><path d="M9.6 7.1A9.7 9.7 0 0 1 12 6.5c6 0 9.2 5.5 9.2 5.5a16 16 0 0 1-2.4 3.1M6.4 8.1A16 16 0 0 0 2.8 12S6 17.5 12 17.5c1.2 0 2.3-.2 3.3-.6"/><path d="M10.1 10.2a2.7 2.7 0 0 0 3.8 3.8"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.1 2.1-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21h-3v-.2a1.7 1.7 0 0 0-1.1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1-2.1-2.1.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3v-3h.2A1.7 1.7 0 0 0 4.8 10a1.7 1.7 0 0 0-.3-1.9l-.1-.1 2.1-2.1.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.6V4h3v.2a1.7 1.7 0 0 0 1.1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1 2.1 2.1-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1H21v3h-.2a1.7 1.7 0 0 0-1.4 1.5Z"/></symbol>
+  <symbol id="i-wand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 20 9-9M15 5l1 2 2 1-2 1-1 2-1-2-2-1 2-1 1-2Z"/><path d="M18.5 10.5l.7 1.5 1.5.7-1.5.7-.7 1.5-.7-1.5-1.5-.7 1.5-.7.7-1.5Z"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11l-1 8.5L19.5 10H13l0-8Z"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M9.5 9.5v10"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.3" fill="currentColor" stroke="none"/></symbol>
+</svg>
+
+<div class="aurora-bg" aria-hidden="true">
+  <div class="aurora-orb aurora-orb-1"></div>
+  <div class="aurora-orb aurora-orb-2"></div>
+  <div class="aurora-orb aurora-orb-3"></div>
+</div>
+
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <img class="brand-icon" src="/assets/icon.png" alt="Quick小A">
+      <div class="brand-copy">
+        <h1>Quick小A</h1>
+        <p>批量分析工具</p>
+      </div>
+    </div>
+    <div class="nav-label">工作台</div>
+    <nav class="nav">
+      <button class="nav-item active" data-view="run"><svg><use href="#i-plus"/></svg>新建跑批</button>
+      <button class="nav-item" data-view="agent"><svg><use href="#i-spark"/></svg>AI 智能体</button>
+      <button class="nav-item" data-view="tasks"><svg><use href="#i-layers"/></svg>任务记录<span class="nav-count" id="nav-task-count">0</span></button>
+      <button class="nav-item" data-view="templates"><svg><use href="#i-file"/></svg>模板库<span class="nav-count" id="nav-template-count">0</span></button>
+      <button class="nav-item" data-view="settings"><svg><use href="#i-settings"/></svg>设置</button>
+    </nav>
+    <div class="toc-block" id="toc-block">
+      <div class="nav-label">本页目录</div>
+      <div class="toc" id="toc-list"></div>
+    </div>
+    <div class="sidebar-spacer"></div>
+    <div class="lan-card" id="net-card">
+      <div class="lan-head"><span class="pulse-dot"></span>可访问地址</div>
+      <div class="net-list" id="net-list"><div class="net-empty">正在获取地址…</div></div>
+      <button class="lan-copy" id="net-settings-btn" type="button">设置可访问网卡</button>
+    </div>
+    <div class="sidebar-foot">
+      <span>v__APP_VERSION__</span>
+      <span>本机运行</span>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="content">
+      <header class="topbar">
+        <div class="top-actions">
+          <div class="api-pill" id="api-status"><span class="dot"></span><span id="api-status-text">接口未测试</span></div>
+          <button class="top-btn" id="open-settings-btn" type="button">设置</button>
+          <button class="icon-btn" id="theme-toggle" title="切换深浅色"><svg><use href="#i-moon"/></svg></button>
+        </div>
+      </header>
+      <div class="mobile-toc" id="mobile-toc"></div>
+
+      <!-- ── 新建跑批 ─────────────────────────────────── -->
+      <section class="view active" id="view-run">
+        <div class="page-head">
+          <div class="head-row">
+            <div>
+              <h2>新建跑批</h2>
+              <p>上传表格，写清提示词，批量分析后自动解析成结构化结果。</p>
+            </div>
+          </div>
+        </div>
+
+        <section class="card quick-pick-card" id="quick-pick-card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">快速选择</h3>
+              <p class="card-desc">直接选择本次跑批使用的 AI 模型和质检模板，无需先进入设置。</p>
+            </div>
+            <div class="spacer"></div>
+            <button class="tiny-btn" type="button" id="quick-go-settings">管理设置</button>
+          </div>
+          <div class="quick-pick-grid">
+            <div class="field">
+              <label>AI 模型</label>
+              <select class="select" id="run-model-select"></select>
+              <div class="field-help">选项来自设置中的模型以及各模板里保存的模型。</div>
+            </div>
+            <div class="field">
+              <label>质检模板</label>
+              <select class="select" id="run-template-select"></select>
+              <div class="field-help">选择后自动填充提示词、期望字段与模型，仍可在下方修改。</div>
+            </div>
+          </div>
+          <div class="dual-row">
+            <div class="switch-row">
+              <div class="switch-copy">
+                <div class="switch-title">双模型质检</div>
+                <div class="switch-desc">开启后每一行同时调用两个模型，结果并排对比与导出。</div>
+              </div>
+              <label class="switch-label"><div class="switch" id="dual-model-switch" role="switch" aria-checked="false" tabindex="0"></div></label>
+            </div>
+            <div class="field dual-model-field hidden" id="dual-model-field">
+              <label>第二个模型</label>
+              <select class="select" id="run-second-model-select"></select>
+              <div class="field-help">第一个模型使用上方“AI 模型”。</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card" id="source-card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">步骤 1：上传与 Prompt</h3>
+              <p class="card-desc">上传需要分析的表格，并在下方填写批量处理时使用的提示词。</p>
+            </div>
+            <div class="spacer"></div>
+            <span class="chip" id="file-chip">等待上传</span>
+          </div>
+
+          <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="上传表格">
+            <div class="drop-icon"><svg><use href="#i-upload"/></svg></div>
+            <div class="drop-title">拖入表格，或点击选择文件</div>
+            <div class="drop-sub">单文件最大 300MB，所有数据仅在本机处理</div>
+            <div class="drop-formats">
+              <span class="chip">CSV</span><span class="chip">TSV</span><span class="chip">XLSX</span>
+              <span class="chip">XLS</span><span class="chip">XLSM</span><span class="chip">XLSB</span><span class="chip">ODS</span>
+            </div>
+            <div class="upload-progress" id="upload-progress">
+              <div class="progress-track"><div class="progress-fill" id="upload-fill"></div></div>
+              <div class="p-label" id="upload-label">正在上传…</div>
+            </div>
+            <input type="file" id="file-input" class="hidden" accept=".csv,.tsv,.txt,.xlsx,.xls,.xlsm,.xlsb,.ods">
+          </div>
+
+          <div id="file-block" class="hidden">
+            <div class="file-summary">
+              <div class="file-icon"><svg><use href="#i-sheet"/></svg></div>
+              <div class="file-main">
+                <div class="file-name" id="file-name">—</div>
+                <div class="file-meta" id="file-meta"></div>
+              </div>
+              <div class="file-actions">
+                <button class="btn btn-secondary btn-sm" id="parse-toggle-btn">解析设置</button>
+                <button class="btn btn-secondary btn-sm" id="change-file-btn">更换文件</button>
+                <button class="btn btn-secondary btn-sm" id="remove-file-btn">移除</button>
+              </div>
+            </div>
+
+            <div class="parse-bar hidden" id="parse-bar">
+              <div class="field">
+                <label>工作表</label>
+                <select class="select" id="sheet-select"></select>
+              </div>
+              <div class="field">
+                <label>表头识别</label>
+                <select class="select" id="header-mode-select">
+                  <option value="auto">自动识别</option>
+                  <option value="first">首行为表头</option>
+                  <option value="none">无表头</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>表头行 <span class="hint">留空自动</span></label>
+                <input class="input" id="header-row-input" inputmode="numeric" placeholder="如 2">
+              </div>
+              <div class="field">
+                <label>编码</label>
+                <select class="select" id="encoding-select">
+                  <option value="">自动检测</option>
+                  <option value="utf-8-sig">UTF-8 (BOM)</option>
+                  <option value="utf-8">UTF-8</option>
+                  <option value="gb18030">GB18030 / GBK</option>
+                  <option value="big5">Big5</option>
+                  <option value="utf-16">UTF-16</option>
+                  <option value="shift_jis">Shift-JIS</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>分隔符</label>
+                <select class="select" id="delimiter-select">
+                  <option value="">自动检测</option>
+                  <option value=",">逗号</option>
+                  <option value="&#9;">制表符</option>
+                  <option value=";">分号</option>
+                  <option value="|">竖线</option>
+                  <option value="^">脱字符</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>&nbsp;</label>
+                <button class="btn btn-secondary" id="reparse-btn">重新解析</button>
+              </div>
+              <div class="parse-note" id="parse-note">
+                <svg><use href="#i-info"/></svg><span>解析结果不理想时，可手动指定表头行或编码。</span>
+              </div>
+            </div>
+
+            <div class="warn-list" id="warn-list"></div>
+
+            <div class="columns-bar">
+              <div class="columns-label">
+                <span>已识别字段 <strong id="column-count">0</strong> 个</span>
+                <span>点击字段可插入到提示词</span>
+              </div>
+              <div class="chip-cloud" id="column-chips"></div>
+            </div>
+
+            <div class="preview-panel" id="preview-panel">
+              <div class="preview-head">
+                <span>数据预览</span>
+                <span class="muted" id="preview-caption">前 20 行</span>
+              </div>
+              <div class="table-scroll" id="preview-table-wrap"></div>
+            </div>
+          </div>
+
+          <div class="card-divider"></div>
+
+          <div class="prompt-section" id="prompt-section">
+            <div class="prompt-section-head">
+              <div>
+                <div class="sub-title">跑批 Prompt</div>
+                <div class="sub-desc">描述模型如何分析每一条记录。可使用 {{字段名}} 引用当前行的值。</div>
+              </div>
+              <div class="prompt-section-actions">
+                <button class="tiny-btn" id="prompt-template-btn" type="button">从模板填充</button>
+                <button class="tiny-btn" id="insert-template-btn" type="button">插入输出模板</button>
+                <span class="char-count" id="prompt-count">0 字</span>
+              </div>
+            </div>
+            <textarea class="input prompt-area" id="prompt" placeholder="例如：判断该工单是否存在服务违规，并输出 JSON：结论、风险等级、原因、建议。"></textarea>
+            <div class="prompt-tip">
+              <svg><use href="#i-info"/></svg>
+              <span>未使用占位符时，系统会自动把整行数据以 JSON 形式附在提示词后。</span>
+            </div>
+            <div class="expect-row">
+              <div class="field">
+                <label>期望输出字段 <span class="hint">可选，逗号分隔</span></label>
+                <input class="input" id="expected-fields" placeholder="结论, 风险等级, 原因, 建议">
+                <div class="field-help">指定后，模型会被要求按这些键名输出，导出时按此顺序排列；留空则自动识别。</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div class="run-dock" id="run-dock">
+          <div class="dock-info">
+            <div class="dock-title" id="dock-title">尚未选择文件</div>
+            <div class="dock-sub" id="dock-sub"><span>上传表格后即可开始</span></div>
+          </div>
+          <div class="dock-actions">
+            <button class="btn btn-primary btn-lg" id="start-btn" disabled><svg><use href="#i-play"/></svg>开始跑批</button>
+          </div>
+        </div>
+        <div class="footer-note">数据仅保存在本机 · 支持局域网与组网访问</div>
+      </section>
+
+      <!-- ── 设置 ─────────────────────────────────────── -->
+      <section class="view" id="view-settings">
+        <div class="page-head">
+          <div class="head-row">
+            <div>
+              <h2>设置</h2>
+              <p>接口、模型与运行参数保存在本机，创建跑批时自动使用。</p>
+            </div>
+            <div class="head-actions">
+              <span class="save-state" id="settings-saved-chip">自动保存</span>
+              <button class="btn btn-primary" id="save-settings-btn" type="button">保存设置</button>
+            </div>
+          </div>
+        </div>
+
+        <section class="card" id="settings-api-card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">接口配置</h3>
+              <p class="card-desc">兼容 OpenAI Chat Completions 协议，填写接口地址、API Key 与模型名称。</p>
+            </div>
+            <div class="spacer"></div>
+            <span class="chip">OpenAI 兼容</span>
+          </div>
+          <div class="form-grid">
+            <div class="field span-12">
+              <label>接口地址</label>
+              <input class="input" id="api-url" placeholder="https://api.openai.com/v1" spellcheck="false" autocomplete="off">
+              <div class="field-help">支持填写到 /v1 或完整的 /chat/completions 地址，会自动规范化。</div>
+            </div>
+            <div class="field span-12">
+              <label>API Key</label>
+              <div class="input-wrap">
+                <input class="input" id="api-key" type="password" placeholder="sk-..." spellcheck="false" autocomplete="off">
+                <button class="input-addon" id="toggle-key" type="button" title="显示 / 隐藏"><svg><use href="#i-eye"/></svg></button>
+              </div>
+              <div class="field-help">密钥仅保存在本机，不会上传到其他服务。</div>
+            </div>
+            <div class="field span-8">
+              <label>模型名称</label>
+              <div class="field-row">
+                <input class="input" id="model" list="model-options" placeholder="例如 gpt-4o-mini" spellcheck="false" autocomplete="off">
+                <datalist id="model-options"></datalist>
+                <button class="btn btn-secondary" id="fetch-models-btn" title="从接口获取模型列表">获取模型</button>
+              </div>
+            </div>
+            <div class="field span-4">
+              <label>&nbsp;</label>
+              <button class="btn btn-secondary" id="test-api-btn" style="width:100%">测试连接</button>
+            </div>
+            <div class="field span-12">
+              <label>智能体模型 <span class="hint">可选</span></label>
+              <div class="field-row">
+                <input class="input" id="agent-model" list="model-options" placeholder="留空则使用上方模型名称" spellcheck="false" autocomplete="off">
+              </div>
+              <div class="field-help">AI 智能体对话与定时任务使用的模型；留空则与跑批模型相同。建议选择支持工具调用（function calling）的模型。</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card" id="settings-run-card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">运行参数</h3>
+              <p class="card-desc">控制并发、超时与输出格式。默认值适合大多数接口。</p>
+            </div>
+          </div>
+          <div class="form-grid">
+            <div class="field span-4"><label>并发数</label><input class="input" id="concurrency" type="number" min="1" max="256" value="6"></div>
+            <div class="field span-4"><label>重试次数</label><input class="input" id="retries" type="number" min="0" max="10" value="2"></div>
+            <div class="field span-4"><label>超时（秒）</label><input class="input" id="timeout" type="number" min="5" max="900" value="120"></div>
+            <div class="field span-4"><label>请求间隔（秒）</label><input class="input" id="interval" type="number" min="0" max="120" step="0.1" value="0"></div>
+            <div class="field span-4"><label>温度</label><input class="input" id="temperature" type="number" min="0" max="2" step="0.1" value="0.2"></div>
+            <div class="field span-4"><label>最大输出 tokens <span class="hint">可选</span></label><input class="input" id="max-tokens" type="number" min="0" max="200000" placeholder="默认"></div>
+          </div>
+          <div class="switch-row">
+            <div class="switch-copy">
+              <div class="switch-title">JSON 输出模式</div>
+              <div class="switch-desc">要求接口按 JSON 对象返回；不支持时会自动降级为普通文本。</div>
+            </div>
+            <label class="switch-label"><div class="switch on" id="json-switch" role="switch" aria-checked="true" tabindex="0"></div></label>
+          </div>
+        </section>
+
+        <section class="card" id="settings-network-card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">网络访问</h3>
+              <p class="card-desc">勾选允许访问本程序的网卡（局域网、Tailscale、EasyTier 等），主界面会显示对应 IP 与端口，点击即可复制。</p>
+            </div>
+            <div class="spacer"></div>
+            <button class="tiny-btn" type="button" id="refresh-network-btn">刷新网卡</button>
+          </div>
+          <div class="net-pick-list" id="net-pick-list"><div class="field-help">正在读取网卡…</div></div>
+          <div class="field-help" id="net-pick-help">未勾选时默认展示局域网网卡；勾选后立即生效并保存到本机设置。</div>
+        </section>
+
+        <section class="card" id="settings-template-card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">配置模板</h3>
+              <p class="card-desc">把当前接口、模型、提示词与运行参数保存成模板，下次直接复用。</p>
+            </div>
+            <div class="spacer"></div>
+            <button class="tiny-btn" type="button" data-go-templates>打开模板库</button>
+          </div>
+          <div class="template-strip">
+            <span class="label">已保存模板</span>
+            <select class="select" id="template-select"><option value="">选择模板…</option></select>
+            <button class="btn btn-secondary" id="apply-template-btn" type="button">应用</button>
+            <button class="btn btn-secondary" id="save-template-btn" type="button">保存当前配置为模板</button>
+          </div>
+          <div class="field-help">模板包含接口地址、API Key、模型、提示词和运行参数；应用后会同步到本页设置。</div>
+        </section>
+      </section>
+
+      <!-- ── AI 智能体 ─────────────────────────────────── -->
+      <section class="view" id="view-agent">
+        <div class="page-head agent-head">
+          <div class="head-row">
+            <div>
+              <h2>AI 智能体</h2>
+              <p>用对话完成跑批、数据分析与报告生成：调用工具获取数据、按技能执行、编写代码生成报告与可视化图表。</p>
+            </div>
+            <div class="agent-head-actions">
+              <button class="btn btn-secondary btn-sm" id="agent-skills-btn" type="button">技能</button>
+              <button class="btn btn-secondary btn-sm" id="agent-schedules-btn" type="button">定时任务</button>
+              <button class="btn btn-secondary btn-sm" id="agent-mcp-btn" type="button">MCP</button>
+              <button class="btn btn-primary btn-sm" id="agent-new-btn" type="button"><svg><use href="#i-plus"/></svg>新建对话</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="agent-layout">
+          <aside class="card agent-side">
+            <div class="agent-side-head">历史会话</div>
+            <div class="agent-conv-list" id="agent-conv-list"><div class="loading-row"><span class="spinner"></span>加载中…</div></div>
+          </aside>
+          <section class="card agent-main">
+            <div class="agent-main-head">
+              <div class="agent-title-wrap">
+                <div class="agent-title" id="agent-title">新对话</div>
+                <div class="agent-sub" id="agent-sub">告诉智能体要做什么，或选择一个技能按固定步骤执行</div>
+              </div>
+              <select class="select agent-skill-select" id="agent-skill-select" title="本次对话使用的技能"></select>
+            </div>
+            <div class="agent-messages" id="agent-messages"></div>
+            <div class="agent-composer">
+              <textarea class="input agent-input" id="agent-input" rows="2" placeholder="例如：分析最近完成的跑批任务并生成 HTML 报告；或：用这份表格发起双模型质检并汇总结果（Enter 发送，Shift+Enter 换行）"></textarea>
+              <div class="agent-composer-actions">
+                <span class="agent-hint" id="agent-hint">智能体会调用 MCP 工具取数、执行技能、编写代码生成报告</span>
+                <button class="btn btn-secondary btn-sm hidden" id="agent-stop-btn" type="button"><svg><use href="#i-stop"/></svg>停止</button>
+                <button class="btn btn-primary btn-sm" id="agent-send-btn" type="button">发送</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- ── 任务详情 ─────────────────────────────────── -->
+      <section class="view" id="view-task">
+        <button class="back-link" id="task-back"><svg><use href="#i-arrow-left"/></svg>返回任务记录</button>
+
+        <div class="card task-hero">
+          <div style="min-width:0">
+            <span class="status-chip" id="task-status-chip"><span class="dot"></span>加载中</span>
+            <h2 id="task-title">—</h2>
+            <div class="task-meta-line" id="task-meta-line"></div>
+          </div>
+          <div class="task-actions">
+            <button class="btn btn-primary" id="download-btn" disabled><svg><use href="#i-download"/></svg>下载 Excel</button>
+            <button class="btn btn-secondary" id="download-jsonl-btn" title="原始逐行结果"><svg><use href="#i-download"/></svg>JSONL</button>
+            <button class="btn btn-danger btn-icon-only" id="delete-task-btn" title="删除任务"><svg><use href="#i-trash"/></svg></button>
+          </div>
+        </div>
+
+        <div class="card progress-card" id="task-progress-card">
+          <div class="ring-wrap">
+            <svg viewBox="0 0 150 150">
+              <circle class="ring-bg" cx="75" cy="75" r="66"></circle>
+              <circle class="ring-fg" id="progress-ring" cx="75" cy="75" r="66" stroke-dasharray="414.69" stroke-dashoffset="414.69"></circle>
+            </svg>
+            <div class="ring-center">
+              <div class="ring-value" id="progress-value">0<small>%</small></div>
+              <div class="ring-label" id="progress-label">等待开始</div>
+            </div>
+          </div>
+          <div class="progress-side">
+            <div class="progress-head">
+              <div class="progress-title" id="progress-title">正在准备任务</div>
+              <span class="chip" id="task-stage-chip">—</span>
+            </div>
+            <div class="progress-sub" id="progress-sub">任务创建后会自动开始处理。</div>
+            <div class="task-stats">
+              <div class="stat-box"><div class="stat-label">总行数</div><div class="stat-value" id="stat-total">0</div></div>
+              <div class="stat-box"><div class="stat-label">已完成</div><div class="stat-value" id="stat-completed">0</div></div>
+              <div class="stat-box"><div class="stat-label">成功</div><div class="stat-value green" id="stat-success">0</div></div>
+              <div class="stat-box"><div class="stat-label">失败</div><div class="stat-value red" id="stat-failed">0</div></div>
+              <div class="stat-box"><div class="stat-label">实时速度</div><div class="stat-value" id="stat-speed">0.0<small> 条/秒</small></div></div>
+              <div class="stat-box"><div class="stat-label">平均速度</div><div class="stat-value" id="stat-avg-speed">0.0<small> 条/秒</small></div></div>
+            </div>
+            <div class="dual-summary hidden" id="dual-summary"></div>
+            <div class="progress-actions" id="progress-actions"></div>
+          </div>
+        </div>
+
+        <div class="card" id="task-detail-card">
+          <div class="tabs-bar">
+            <div class="tabs" id="detail-tabs">
+              <button class="tab active" data-tab="results">结果预览</button>
+              <button class="tab" data-tab="errors">失败明细 <span id="error-tab-count"></span></button>
+              <button class="tab" data-tab="info">运行信息</button>
+            </div>
+            <div class="result-toolbar" id="result-toolbar">
+              <div class="search-box"><svg><use href="#i-search"/></svg><input class="input" id="result-search" placeholder="筛选已加载结果"></div>
+              <button class="btn btn-secondary btn-sm" id="refresh-results-btn"><svg><use href="#i-refresh"/></svg>刷新</button>
+            </div>
+          </div>
+
+          <div id="tab-results">
+            <div id="results-container"><div class="empty-state"><div class="empty-icon"><svg><use href="#i-table"/></svg></div><div class="empty-title">暂无结果</div><div class="empty-sub">任务开始后，结果会每隔几秒自动刷新。</div></div></div>
+            <div class="pager" id="results-pager">
+              <span id="results-range">—</span>
+              <div class="pager-actions">
+                <span class="muted" id="results-window-note"></span>
+                <button class="btn btn-secondary" id="results-reset" type="button">回到第一页</button>
+                <button class="btn btn-secondary" id="results-more" type="button" disabled>加载更多</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="tab-errors" class="hidden">
+            <div id="errors-container"></div>
+          </div>
+
+          <div id="tab-info" class="hidden">
+            <div id="info-container"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── 任务记录 ─────────────────────────────────── -->
+      <section class="view" id="view-tasks">
+        <div class="page-head">
+          <div class="head-row">
+            <div>
+              <h2>任务记录</h2>
+              <p>查看历史跑批进度、失败原因与结构化结果。</p>
+            </div>
+            <button class="btn btn-primary" data-go-run><svg><use href="#i-plus"/></svg>新建跑批</button>
+          </div>
+        </div>
+        <div class="list-toolbar">
+          <div class="segmented" id="task-filters">
+            <button class="active" data-filter="all">全部</button>
+            <button data-filter="active">进行中</button>
+            <button data-filter="completed">已完成</button>
+            <button data-filter="failed">失败 / 中断</button>
+          </div>
+          <div class="search-box"><svg><use href="#i-search"/></svg><input class="input" id="task-search" placeholder="搜索文件名或模型"></div>
+        </div>
+        <div class="task-list" id="task-list">
+          <div class="loading-row"><span class="spinner"></span>正在加载任务…</div>
+        </div>
+      </section>
+
+      <!-- ── 模板库 ───────────────────────────────────── -->
+      <section class="view" id="view-templates">
+        <div class="page-head">
+          <div class="head-row">
+            <div>
+              <h2>模板库</h2>
+              <p>保存常用的接口、模型与提示词配置，下次一键复用。</p>
+            </div>
+            <button class="btn btn-primary" id="new-template-btn"><svg><use href="#i-plus"/></svg>新建模板</button>
+          </div>
+        </div>
+        <div class="template-grid" id="template-grid">
+          <div class="loading-row"><span class="spinner"></span>正在加载模板…</div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="toast-stack" id="toast-stack"></div>
+<div id="modal-root"></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,208 @@
+<div align="center">
+  <img src="./quicky_banner.jpg" alt="Quick小A" width="680">
+</div>
+
+# Quick小A
+
+本地运行的批量质检工具：上传表格 → 写清提示词 → 自动并发调用大模型 → 解析为结构化结果并导出 Excel。内置 **AI 智能体**（对话式调用工具、按技能执行、写代码生成报告与图表）、**MCP 服务**、定时任务、模板库，支持**单模型 / 双模型质检**，并可通过局域网、Tailscale、EasyTier 等网卡访问界面。
+
+## 功能特性
+
+| 模块 | 说明 |
+| --- | --- |
+| 表格解析 | 支持 CSV / TSV / TXT / XLSX / XLS / XLSM / XLSB / ODS / HTML 表格；多编码容错、分隔符自动识别、表头自动识别（可手动指定行列） |
+| 批量跑批 | 兼容 OpenAI Chat Completions 接口；并发、重试、超时、请求间隔、温度、最大输出 tokens、JSON 输出模式（不支持时自动降级） |
+| 双模型质检 | 同一行数据一次同时发给两个模型，结果字段按模型名加后缀，分别统计成功 / 失败 |
+| 速度统计 | 任务页实时显示每秒处理条数与平均速度 |
+| 结果导出 | JSONL 逐行落盘 + 外部归并排序保持原始行序；导出 Excel 含运行概览与结果明细（解析字段、原始返回、错误信息、解析方式） |
+| 任务控制 | 暂停 / 继续 / 停止 / 删除；刷新或重启后自动标记中断任务 |
+| 模板与快速选择 | 模板保存接口地址、密钥、模型、提示词与运行参数；新建跑批页可直接快速选择模型与模板 |
+| 网络访问 | 自动识别局域网、Tailscale、EasyTier、ZeroTier 等网卡，勾选后主界面显示可访问地址，点击即复制 |
+| AI 智能体 | 对话式完成取数、分析、写代码生成报告；支持历史会话、技能（Skill）、定时任务、产物预览与 Markdown 渲染 |
+| 智能体工具 | 29 个工具，覆盖跑批任务、结果读取、模板、设置、表格读写、Python 代码执行、技能与定时任务（与 MCP 工具完全一致） |
+| MCP 服务 | HTTP（`POST /mcp`）与 stdio 两种接入方式，外部 MCP 客户端可调用本程序全部能力 |
+| 代码执行 | `run_python` 在会话独立目录中由子进程执行，带超时控制，打包后无需本机安装 Python |
+| 定时任务 | 每天 / 每周固定时间，或每隔 N 分钟；到点自动新建会话执行指定指令与技能 |
+| 桌面体验 | 单实例检测、自动选择空闲端口、系统托盘、防止睡眠、浅色 / 深色主题（橘黄色主色） |
+
+## 下载与安装
+
+前往 [Releases](https://github.com/bubu-LZY/quicky-A/releases/latest) 下载：
+
+| 文件 | 说明 |
+| --- | --- |
+| `QuickXiaoA-Setup-1.0.0.exe` | 安装版：安装到 `Program Files`，自动创建快捷方式并配置防火墙规则 |
+| `QuickXiaoA-Portable-1.0.0.zip` | 便携版：解压即用，数据保存在同目录 `data/` 下 |
+| `QuickXiaoA-1.0.0-source.zip` | 源码压缩包（不含示例外的数据） |
+
+系统要求：Windows 10 及以上（x64），无需单独安装 Python。
+
+数据目录位置：
+
+- 安装版：`%LOCALAPPDATA%\QuickXiaoA`
+- 便携版：`程序目录\data`
+- 可用环境变量 `BATCHSTUDIO_DATA_DIR` 指定其他目录
+
+## 快速开始
+
+1. 启动程序后打开“设置”，填写接口地址（默认 `https://api.openai.com/v1`）、API Key、模型名称；如需让智能体使用不同模型，可在“智能体模型”中单独指定。
+2. 打开“新建跑批”，上传表格；在“快速选择”里选好模型与质检模板（可选）；填写提示词，支持 `{{列名}}` 占位符引用当前行数据，并填写期望输出字段。
+3. 点击“开始跑批”，在任务详情页查看实时进度、速度、结果预览与失败明细，完成后下载 Excel。
+
+仓库自带演示数据：
+
+- `examples/对话质检测试数据.csv`：10 条客服对话测试数据
+- `examples/对话质检提示词.txt`：输出“对话摘要 / 用户意图 / 意图类别 / 情绪倾向 / 质检结论 / 风险等级”等字段的质检提示词
+
+## 界面说明
+
+| 页面 | 说明 |
+| --- | --- |
+| 新建跑批 | 快速选择模型 / 模板、上传表格、提示词与期望字段、双模型开关、开始跑批 |
+| AI 智能体 | 历史会话列表、对话窗口、技能选择、产物卡片 |
+| 任务记录 | 全部任务列表与状态筛选、搜索、下载、删除 |
+| 任务详情 | 进度环、成功 / 失败统计、实时速度与平均速度、结果预览、失败明细、运行信息 |
+| 模板库 | 新建 / 编辑 / 应用 / 删除质检模板 |
+| 设置 | 接口配置、运行参数、网络访问、配置模板 |
+
+侧栏底部“可访问地址”列出已勾选网卡的地址（如 `http://192.168.x.x:8788`、`http://100.x.x.x:8788`），点击即可复制，方便手机或同事在局域网 / 组网内访问。
+
+## AI 智能体
+
+在“AI 智能体”页面新建对话后，可以直接用自然语言下达任务，例如：
+
+- “分析最近完成的跑批任务，生成一份 HTML 分析报告”
+- “用 `examples/对话质检测试数据.csv` 发起一次双模型质检，完成后汇总合格率”
+- “帮我建一个每天 9 点执行的定时任务，按‘每日质检日报’技能生成报告”
+- “把当前结果里不合格的记录整理成 CSV 表格”
+
+智能体工作方式：
+
+1. **选技能（可选）**：预置技能有 `quality-report`（质检结果分析报告）、`batch-assistant`（表格跑批助手）、`daily-report`（每日质检日报），可在“技能”弹窗中查看、新增、修改、删除。选中技能后，智能体会读取并严格按技能步骤执行。
+2. **调用工具**：多轮函数调用（function calling），所有工具与 MCP 工具一致，共 29 个。
+3. **写代码出报告**：`run_python` 在会话工作目录 `data/agent_files/<会话ID>/` 中执行 Python 代码，返回 stdout / stderr 与本次生成的文件（artifacts）。回复中的文件会显示为可点击卡片，图片可直接预览。运行环境只保证 Python 标准库与 Pillow，不依赖 pandas / numpy / matplotlib，适合用标准库统计并手写 HTML / SVG 图表。
+4. **成果保存**：每段对话的消息、工具步骤、产物都会持久化，重启后仍可在历史会话中查看。
+
+> 提示：智能体建议选用支持工具调用（function calling）的模型；可在“设置 → 智能体模型”中单独配置。
+
+### 智能体工具列表
+
+| 分类 | 工具 |
+| --- | --- |
+| 跑批任务 | `list_tasks` `get_task` `get_task_results` `get_task_errors` `create_batch_task` `wait_for_task` `pause_task` `resume_task` `stop_task` `delete_task` |
+| 质检模板 | `list_templates` `get_template` `save_template` `delete_template` |
+| 运行设置 | `get_settings` `update_settings` |
+| 表格与文件 | `read_table` `save_table` `list_files` `read_file` |
+| 代码执行 | `run_python` |
+| 技能 | `list_skills` `read_skill` `save_skill` `delete_skill` |
+| 定时任务 | `list_schedules` `create_schedule` `update_schedule` `delete_schedule` |
+
+## MCP 服务
+
+智能体使用的同一套工具通过 MCP 协议对外开放，外部 MCP 客户端可以像操作界面一样管理本程序。
+
+### HTTP（程序运行时）
+
+- 地址：`POST http://<主机>:<端口>/mcp`
+- 协议：JSON-RPC 2.0，支持 `initialize`、`tools/list`、`tools/call`、`ping`；通知消息返回 `202`
+- `GET /mcp` 返回服务基本信息与工具数量
+
+示例：
+
+```bash
+curl -s http://127.0.0.1:8788/mcp -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+### stdio
+
+```bash
+python -m app.mcp_server
+```
+
+打包后的程序同样支持：
+
+```bash
+QuickXiaoA.exe --mcp
+```
+
+## 目录结构
+
+```text
+.
+├── app/
+│   ├── main.py            # FastAPI 应用与全部 HTTP 接口
+│   ├── batch.py           # 异步跑批引擎（worker、消费端、速度统计、导出）
+│   ├── file_parse.py      # 表格解析（CSV / Excel / HTML / SpreadsheetML）
+│   ├── result_parse.py    # 模型输出解析与 Excel 导出
+│   ├── task_service.py    # 任务创建与设置校验公共逻辑
+│   ├── network.py         # 网卡识别与可访问地址生成
+│   ├── agent.py           # AI 智能体：工具注册、会话存储、函数调用循环
+│   ├── code_runner.py     # run_python 代码执行子进程
+│   ├── skills.py          # 技能（Skill）存储与预置技能
+│   ├── schedules.py       # 定时任务存储与下次执行时间计算
+│   ├── scheduler.py       # 定时任务后台调度
+│   ├── mcp_server.py      # MCP 服务（HTTP / stdio）
+│   └── storage.py         # 数据目录与文件读写
+├── web/                   # 前端单页（原生 JS / CSS）
+├── assets/                # 图标
+├── installer/             # Inno Setup 安装脚本
+├── examples/              # 演示数据与提示词
+├── tests/                 # 解析、导出、内存、端到端与智能体测试脚本
+├── run.py                 # 桌面启动器（托盘、单实例、端口选择）
+├── QuickXiaoA.spec        # PyInstaller 打包配置
+├── build.bat              # 一键打包脚本
+└── requirements.txt
+```
+
+## 从源码构建
+
+需要 Python 3.10+（开发环境为 3.13）。
+
+```bash
+pip install -r requirements.txt
+python run.py                 # 直接运行（自动打开浏览器）
+python run.py --selftest      # 自检
+```
+
+打包 Windows 可执行文件：
+
+```bash
+python -m PyInstaller --noconfirm --clean QuickXiaoA.spec
+```
+
+生成安装程序（需安装 Inno Setup 6，脚本默认路径见 `build.bat`）：
+
+```bash
+"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\QuickXiaoA.iss
+```
+
+## 运行参数与测试
+
+常用环境变量：
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `BATCHSTUDIO_PORT` | `8788` | 监听端口（被占用时自动选择空闲端口） |
+| `BATCHSTUDIO_DATA_DIR` | 见上 | 数据目录 |
+| `BATCHSTUDIO_MAX_ACTIVE_TASKS` | `2` | 同时持有整表数据的跑批任务上限 |
+| `BATCHSTUDIO_NO_BROWSER` | 未设置 | 设为 `1` 启动时不打开浏览器 |
+| `BATCHSTUDIO_SKIP_LOCK` | 未设置 | 设为 `1` 跳过单实例检测（自动化测试用） |
+
+测试脚本（均为独立脚本，无需额外测试框架）：
+
+```bash
+python tests/test_parse.py
+python tests/test_result_parse.py
+python tests/test_memory.py
+python tests/test_e2e.py
+python tests/test_agent.py
+```
+
+`tests/test_agent.py` 支持用打包后的 exe 跑全链路冒烟测试：设置环境变量 `QXIAO_TEST_EXE` 指向 `dist/QuickXiaoA.exe` 即可。
+
+## 数据与隐私
+
+- 所有数据（设置、上传文件、任务、结果、会话、技能、定时任务）均保存在本机数据目录，不会上传到其他服务，也没有遥测。
+- API Key 仅保存在本机 `settings.json`，不写入日志与导出文件。
+- 智能体执行代码时工作目录限定在对应会话的 `data/agent_files/<会话ID>/` 目录，单个脚本默认超时 60 秒、最长 300 秒。
+- 仓库中的 `examples/` 为虚构演示数据，不含任何真实用户信息。
