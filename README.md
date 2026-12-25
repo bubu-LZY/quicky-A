@@ -23,7 +23,8 @@
 | MCP 服务 | HTTP（`POST /mcp`）与 stdio 两种接入方式，外部 MCP 客户端可调用本程序全部能力 |
 | 代码执行 | `run_python` 在会话独立目录中由子进程执行，带超时控制，打包后无需本机安装 Python |
 | 定时任务 | 每天 / 每周固定时间，或每隔 N 分钟；到点自动新建会话执行指定指令与技能 |
-| 桌面体验 | 单实例检测、自动选择空闲端口、系统托盘、防止睡眠、浅色 / 深色主题（橘黄色主色） |
+| 自动更新 | 默认开启自动检查更新（每 6 小时，可在设置中关闭）；发现新版本自动后台下载并校验，退出程序时自动静默安装并重启新版本 |
+| 桌面体验 | 唯一实例（已有实例运行时拒绝重复打开并切回现有界面）、自动选择空闲端口、系统托盘、防止睡眠、浅色 / 深色主题（橘黄色主色） |
 
 ## 下载与安装
 
@@ -31,7 +32,7 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| `QuickXiaoA-Setup-1.0.0.exe` | 安装版：安装到 `Program Files`，自动创建快捷方式并配置防火墙规则 |
+| `QuickXiaoA-Setup-1.0.0.exe` | 安装版：默认按当前用户安装（无需管理员权限），自动创建快捷方式；管理员运行 / 加 `/ALLUSERS` 时额外配置防火墙规则 |
 | `QuickXiaoA-Portable-1.0.0.zip` | 便携版：解压即用，数据保存在同目录 `data/` 下 |
 | `QuickXiaoA-1.0.0-source.zip` | 源码压缩包（不含示例外的数据） |
 
@@ -63,7 +64,7 @@
 | 任务记录 | 全部任务列表与状态筛选、搜索、下载、删除 |
 | 任务详情 | 进度环、成功 / 失败统计、实时速度与平均速度、结果预览、失败明细、运行信息 |
 | 模板库 | 新建 / 编辑 / 应用 / 删除质检模板 |
-| 设置 | 接口配置、运行参数、网络访问、配置模板 |
+| 设置 | 接口配置、运行参数、网络访问、配置模板、软件更新 |
 
 侧栏底部“可访问地址”列出已勾选网卡的地址（如 `http://192.168.x.x:8788`、`http://100.x.x.x:8788`），点击即可复制，方便手机或同事在局域网 / 组网内访问。
 
@@ -167,6 +168,7 @@ QuickXiaoA.exe --mcp
 │   ├── schedules.py       # 定时任务存储与下次执行时间计算
 │   ├── scheduler.py       # 定时任务后台调度
 │   ├── mcp_server.py      # MCP 服务（HTTP / stdio）
+│   ├── updater.py         # 自动检查 / 下载 / 退出时静默安装更新
 │   └── storage.py         # 数据目录与文件读写
 ├── web/                   # 前端单页（原生 JS / CSS）
 ├── assets/                # 图标
@@ -201,6 +203,22 @@ python -m PyInstaller --noconfirm --clean QuickXiaoA.spec
 "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\QuickXiaoA.iss
 ```
 
+## 自动更新与唯一实例
+
+### 自动更新
+
+- 设置页“软件更新”中可查看当前版本、上次检查时间与更新状态，并可点击“立即检查”。
+- “自动检查更新”开关**默认开启**：程序启动约 10 秒后检查一次，之后每 6 小时检查一次；关闭后不会自动检查，但仍可手动点击“立即检查”。
+- 发现比当前版本更新的 GitHub Release 时，自动在后台流式下载 Windows 安装包（`Setup*.exe` 优先），保存到数据目录 `updates/`，并校验文件大小与 GitHub 提供的 SHA-256 摘要。
+- 下载完成后不会打断当前工作；**退出程序时**自动以隐藏窗口执行 `taskkill` 等待旧进程退出 → 静默运行安装包（`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS`）→ 全部安装完成后自动启动新版本，全程无需人工点击。
+- 设置页也会出现“立即安装并退出”按钮，可主动立即退出并安装。
+- 便携版（存在 `portable.flag`）同样会检查并下载更新，但不会自动安装，请在发布页下载新版便携包替换（避免便携版被静默改装到系统目录）。
+- 安装程序默认按当前用户安装（`PrivilegesRequired=lowest`），因此退出后的静默升级不需要 UAC；脚本关闭了 Restart Manager 的“请关闭程序”提示，会直接结束正在运行的 `QuickXiaoA.exe`。
+
+### 唯一实例
+
+同一时间只允许运行一个 Quick小A 实例（Windows 下使用命名互斥体，其他系统使用本地端口锁）。已有实例运行时再次启动会被拦截，不会启动第二个服务，而是直接打开已有实例的界面并给出短暂提示后退出。
+
 ## 运行参数与测试
 
 常用环境变量：
@@ -212,6 +230,8 @@ python -m PyInstaller --noconfirm --clean QuickXiaoA.spec
 | `BATCHSTUDIO_MAX_ACTIVE_TASKS` | `2` | 同时持有整表数据的跑批任务上限 |
 | `BATCHSTUDIO_NO_BROWSER` | 未设置 | 设为 `1` 启动时不打开浏览器 |
 | `BATCHSTUDIO_SKIP_LOCK` | 未设置 | 设为 `1` 跳过单实例检测（自动化测试用） |
+| `QXA_UPDATE_API` | GitHub Releases 接口 | 覆盖更新检查地址（测试或私有镜像用） |
+| `QXA_UPDATE_DISABLE` | 未设置 | 设为 `1` 关闭自动检查更新（自动化测试用） |
 
 测试脚本（均为独立脚本，无需额外测试框架）：
 
@@ -221,6 +241,8 @@ python tests/test_result_parse.py
 python tests/test_memory.py
 python tests/test_e2e.py
 python tests/test_agent.py
+python tests/test_update.py
+python tests/test_single_instance.py
 ```
 
 `tests/test_agent.py` 支持用打包后的 exe 跑全链路冒烟测试：设置环境变量 `QXIAO_TEST_EXE` 指向 `dist/QuickXiaoA.exe` 即可。

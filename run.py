@@ -34,7 +34,23 @@ def get_local_ipv4() -> str:
             return "127.0.0.1"
 
 
-def message_box(text: str, title: str = "Quick小A", flags: int = 0x40) -> None:
+def message_box(text: str, title: str = "Quick小A", flags: int = 0x40, timeout_ms: int = 0) -> None:
+    try:
+        if timeout_ms > 0 and os.name == "nt":
+            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            user32.MessageBoxTimeoutW.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_wchar_p,
+                ctypes.c_wchar_p,
+                ctypes.c_uint,
+                ctypes.c_ushort,
+                ctypes.c_uint,
+            ]
+            user32.MessageBoxTimeoutW.restype = ctypes.c_int
+            user32.MessageBoxTimeoutW(None, text, title, flags | 0x00010000 | 0x00040000, 0, int(timeout_ms))
+            return
+    except Exception:
+        pass
     try:
         ctypes.windll.user32.MessageBoxW(0, text, title, flags)
     except Exception:
@@ -69,15 +85,103 @@ def find_free_port(start: int) -> int:
     return start
 
 
-def single_instance_lock():
+_MUTEX_NAME = "Local\\QuickXiaoA_SingleInstance_v1"
+_INSTANCE_MUTEX = None
+_INSTANCE_SOCK = None
+
+
+def acquire_single_instance() -> bool:
+    """获取唯一实例锁：Windows 使用命名互斥体，其他系统退回到本地端口锁。"""
+    global _INSTANCE_MUTEX, _INSTANCE_SOCK
+    if _INSTANCE_MUTEX is not None or _INSTANCE_SOCK is not None:
+        return True
+    if os.name == "nt":
+        try:
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+            kernel32.CreateMutexW.restype = ctypes.c_void_p
+            kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+            kernel32.CloseHandle.restype = ctypes.c_int
+            handle = kernel32.CreateMutexW(None, False, _MUTEX_NAME)
+            error = ctypes.get_last_error()
+            if handle:
+                if error == 183:  # ERROR_ALREADY_EXISTS：已有实例在运行
+                    kernel32.CloseHandle(handle)
+                    return False
+                _INSTANCE_MUTEX = handle
+                return True
+        except Exception:
+            pass
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         sock.bind(("127.0.0.1", LOCK_PORT))
         sock.listen(1)
-        return sock
+        _INSTANCE_SOCK = sock
+        return True
     except OSError:
         sock.close()
-        return None
+        return False
+
+
+def release_single_instance() -> None:
+    global _INSTANCE_MUTEX, _INSTANCE_SOCK
+    handle, _INSTANCE_MUTEX = _INSTANCE_MUTEX, None
+    if handle is not None:
+        try:
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+            kernel32.CloseHandle(handle)
+        except Exception:
+            pass
+    sock, _INSTANCE_SOCK = _INSTANCE_SOCK, None
+    if sock is not None:
+        try:
+            sock.close()
+        except Exception:
+            pass
+
+
+def _port_open(port: int) -> bool:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.settimeout(0.35)
+            return sock.connect_ex(("127.0.0.1", port)) == 0
+    except Exception:
+        return False
+
+
+def _is_quickxiao_port(port: int) -> bool:
+    try:
+        import urllib.request
+
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/update/status", timeout=0.9) as resp:
+            data = resp.read(512)
+        return b'"update"' in data
+    except Exception:
+        return False
+
+
+def find_existing_port() -> int:
+    port = read_runtime_port()
+    if port and _is_quickxiao_port(port):
+        return port
+    for candidate in range(DEFAULT_PORT, DEFAULT_PORT + 40):
+        if _is_quickxiao_port(candidate):
+            return candidate
+    return port or DEFAULT_PORT
+
+
+def notify_existing_instance() -> None:
+    """第二个实例被拦截时，打开已有实例的界面并给出短暂提示。"""
+    port = find_existing_port()
+    if os.environ.get("BATCHSTUDIO_NO_BROWSER", "").strip().lower() not in {"1", "true", "yes"}:
+        try:
+            webbrowser.open(f"http://127.0.0.1:{port}", new=2)
+        except Exception:
+            pass
+    message_box("Quick小A 已经在运行，不支持重复打开，已为你切回现有界面。", "Quick小A", 0x40, timeout_ms=3000)
 
 
 def read_runtime_port() -> Optional[int]:
@@ -251,6 +355,12 @@ class DesktopLauncher:
                 self.tray.stop()
             if self.server is not None:
                 self.server.should_exit = True
+            try:
+                from app import updater
+
+                updater.launch_pending_on_exit()
+            except Exception:
+                pass
             clear_runtime()
         finally:
             os._exit(0)
@@ -264,6 +374,13 @@ class DesktopLauncher:
             clear_runtime()
             return
         write_runtime(self.port)
+        try:
+            from app import updater
+
+            updater.set_exit_handler(self.exit_app)
+            updater.start_auto_check()
+        except Exception:
+            pass
         self.start_tray()
         if self.open_browser:
             self.open_web()
@@ -277,7 +394,7 @@ class DesktopLauncher:
 def selftest() -> int:
     os.environ.setdefault("BATCHSTUDIO_PORT", str(DEFAULT_PORT))
     from app.main import app  # noqa: F401
-    from app import agent, mcp_server, skills, storage  # noqa: F401
+    from app import agent, mcp_server, skills, storage, updater  # noqa: F401
     from app.file_parse import parse_file  # noqa: F401
     from app.result_parse import parse_model_output
 
@@ -294,6 +411,8 @@ def selftest() -> int:
         "agent_tools": len(agent.TOOL_SCHEMAS),
         "agent_skills": len(skills.list_skills()),
         "mcp_tools": len(mcp_server.agent.mcp_tool_definitions()),
+        "updater": True,
+        "auto_update_default": storage.DEFAULT_SETTINGS.get("auto_update") is True,
     }
     print(json.dumps(checks, ensure_ascii=False, indent=2))
     ok = (
@@ -303,6 +422,8 @@ def selftest() -> int:
         and fields.get("结论") == "合格"
         and checks["agent_tools"] >= 30
         and checks["mcp_tools"] == checks["agent_tools"]
+        and checks["updater"]
+        and checks["auto_update_default"]
     )
     return 0 if ok else 1
 
@@ -324,14 +445,8 @@ def main() -> None:
         sys.exit(selftest())
     skip_lock = os.environ.get("BATCHSTUDIO_SKIP_LOCK", "").strip().lower() in {"1", "true", "yes"}
     if not skip_lock:
-        lock = single_instance_lock()
-        if lock is None:
-            port = read_runtime_port() or DEFAULT_PORT
-            try:
-                webbrowser.open(f"http://127.0.0.1:{port}", new=2)
-            except Exception:
-                pass
-            message_box("程序已经在运行，已为你打开浏览器。", "Quick小A")
+        if not acquire_single_instance():
+            notify_existing_instance()
             return
     port = DEFAULT_PORT
     if "--port" in sys.argv:

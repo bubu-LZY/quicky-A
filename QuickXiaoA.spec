@@ -19,6 +19,7 @@ hiddenimports = sorted(
             "app.task_service",
             "app.code_runner",
             "app.mcp_server",
+            "app.updater",
             "python_calamine",
             "charset_normalizer",
             "multipart",

@@ -261,6 +261,7 @@ def normalize_settings(payload: dict[str, Any], base: Optional[dict[str, Any]] =
         "second_model": _text(merged.get("second_model"), 300),
         "network_ips": network_names(merged.get("network_ips")),
         "agent_model": _text(merged.get("agent_model"), 300),
+        "auto_update": _bool(merged.get("auto_update"), True),
     }
 
 

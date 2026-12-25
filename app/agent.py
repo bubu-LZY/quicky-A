@@ -823,17 +823,25 @@ async def tool_get_settings(ctx: TurnContext, args: dict[str, Any]) -> Any:
         "timeout": {"type": "integer"},
         "interval": {"type": "number"},
         "response_format_json": {"type": "boolean"},
+        "auto_update": {"type": "boolean", "description": "是否自动检查并安装更新（默认开启）"},
     },
 )
 async def tool_update_settings(ctx: TurnContext, args: dict[str, Any]) -> Any:
     allowed = {"base_url", "api_key", "model", "second_model", "dual_model_enabled", "agent_model",
                "temperature", "max_tokens", "concurrency", "retries", "timeout", "interval",
-               "response_format_json"}
+               "response_format_json", "auto_update"}
     patch = {k: v for k, v in args.items() if k in allowed and v is not None}
     if not patch:
         raise AgentError("没有提供可修改的字段")
     current = storage.read_settings()
     settings = storage.write_settings(task_service.normalize_settings(patch, current))
+    if settings.get("auto_update") and not current.get("auto_update"):
+        try:
+            from . import updater
+
+            updater.trigger_auto_check()
+        except Exception:
+            pass
     return {"settings": {k: v for k, v in settings.items() if k != "api_key"}, "has_api_key": bool(settings.get("api_key"))}
 
 

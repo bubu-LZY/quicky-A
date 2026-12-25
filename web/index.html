@@ -407,6 +407,32 @@
           </div>
           <div class="field-help">模板包含接口地址、API Key、模型、提示词和运行参数；应用后会同步到本页设置。</div>
         </section>
+
+        <section class="card" id="settings-update-card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">软件更新</h3>
+              <p class="card-desc">当前为正式发布版本。开启自动检查后，程序会在后台检查 GitHub 上的新版本并自动下载，退出时静默安装完成。</p>
+            </div>
+            <div class="spacer"></div>
+            <span class="chip" id="update-version-chip">v1.0.0</span>
+          </div>
+          <div class="switch-row">
+            <div class="switch-copy">
+              <div class="switch-title">自动检查更新</div>
+              <div class="switch-desc">默认开启。启动后自动检查，并每 6 小时检查一次；发现新版本会自动下载，每次退出程序时自动安装完成，无需任何点击。</div>
+            </div>
+            <label class="switch-label"><div class="switch on" id="auto-update-switch" role="switch" aria-checked="true" tabindex="0"></div></label>
+          </div>
+          <div class="update-row">
+            <div class="update-status" id="update-status">正在读取更新状态…</div>
+            <div class="update-actions">
+              <button class="btn btn-secondary btn-sm" id="update-check-btn" type="button">立即检查</button>
+              <button class="btn btn-primary btn-sm hidden" id="update-apply-btn" type="button">立即安装并退出</button>
+            </div>
+          </div>
+          <div class="update-notes hidden" id="update-notes"></div>
+        </section>
       </section>
 
       <!-- ── AI 智能体 ─────────────────────────────────── -->

@@ -8,6 +8,8 @@
     system: null,
     settings: null,
     settingsLoaded: false,
+    update: null,
+    updatePoll: null,
     file: null,
     templates: [],
     models: (() => {
@@ -242,6 +244,7 @@
       { id: "settings-run-card", label: "运行参数" },
       { id: "settings-network-card", label: "网络访问" },
       { id: "settings-template-card", label: "配置模板" },
+      { id: "settings-update-card", label: "软件更新" },
     ],
     task: [
       { id: "task-progress-card", label: "运行进度" },
@@ -324,10 +327,15 @@
     renderToc(name);
     if (name !== "tasks") stopListPolling();
     if (name !== "task") stopDetailPolling();
+    if (name !== "settings") stopUpdatePolling();
     window.scrollTo({ top: 0, behavior: "smooth" });
     if (name === "tasks") loadTasks();
     if (name === "templates") loadTemplates();
     if (name === "agent") enterAgent();
+    if (name === "settings") {
+      loadUpdateStatus(true);
+      startUpdatePolling();
+    }
   }
 
   document.querySelectorAll(".nav-item").forEach((btn) => {
@@ -484,6 +492,18 @@
   }
   bindSwitch($("json-switch"), () => scheduleSettingsSave());
   bindSwitch($("dual-model-switch"), () => syncDualUI());
+  bindSwitch($("auto-update-switch"), () => {
+    scheduleSettingsSave();
+    renderUpdateStatus();
+    if (isAutoUpdateOn()) setTimeout(() => loadUpdateStatus(true), 1200);
+  });
+  const isAutoUpdateOn = () => $("auto-update-switch").classList.contains("on");
+  const setAutoUpdateOn = (on) => {
+    const sw = $("auto-update-switch");
+    if (!sw) return;
+    sw.classList.toggle("on", !!on);
+    sw.setAttribute("aria-checked", on ? "true" : "false");
+  };
   const isJsonOn = () => $("json-switch").classList.contains("on");
   const setJsonOn = (on) => {
     $("json-switch").classList.toggle("on", !!on);
@@ -1057,6 +1077,7 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
       network_ips: Array.isArray(state.networkSelected)
         ? state.networkSelected
         : state.settings?.network_ips || [],
+      auto_update: isAutoUpdateOn(),
     };
   }
 
@@ -1074,6 +1095,7 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
     $("interval").value = settings.interval ?? 0;
     setJsonOn(settings.response_format_json !== false);
     setDualOn(settings.dual_model_enabled === true);
+    setAutoUpdateOn(settings.auto_update !== false);
     renderRunModelSelect(settings.model || null);
     renderRunSecondModelSelect(settings.second_model || null);
     syncDualUI();
@@ -1140,6 +1162,113 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
     $(id).addEventListener("change", () => scheduleSettingsSave());
   });
   $("save-settings-btn").addEventListener("click", () => saveSettings(false));
+
+  // ── 软件更新 ───────────────────────────────────────
+  function renderUpdateStatus() {
+    const statusEl = $("update-status");
+    if (!statusEl) return;
+    const info = state.update;
+    const autoOn = isAutoUpdateOn();
+    const chip = $("update-version-chip");
+    if (chip) chip.textContent = "v" + ((info && info.current_version) || "1.0.0");
+    const applyBtn = $("update-apply-btn");
+    const notesEl = $("update-notes");
+    let text = "";
+    let canApply = false;
+    if (!info) {
+      text = "正在读取更新状态…";
+    } else if (info.pending) {
+      const size = fmtSize(info.pending.size);
+      if (info.can_install === false) {
+        text = `新版本 v${info.pending.version}${size ? `（${size}）` : ""} 已下载完成；当前为便携版，不支持自动安装，请前往 GitHub Releases 下载新版压缩包替换。`;
+        canApply = false;
+      } else {
+        text = `新版本 v${info.pending.version}${size ? `（${size}）` : ""} 已下载完成，退出程序时将自动静默安装并重新启动。`;
+        canApply = true;
+      }
+    } else if (info.downloading) {
+      const pct = Math.max(0, Math.min(100, Math.round(Number(info.progress || 0))));
+      text = `正在后台下载 v${info.latest_version || ""}… ${pct}%`;
+    } else if (info.checking) {
+      text = "正在检查更新…";
+    } else if (info.phase === "error" && info.error) {
+      text = info.error;
+    } else if (info.has_update) {
+      text = `发现新版本 v${info.latest_version}${autoOn ? "，正在准备下载…" : "（自动检查已关闭，可点击“立即检查”下载）"}`;
+    } else if (info.last_checked_at) {
+      text = `当前已是最新版本（v${info.current_version}），上次检查：${fmtTime(info.last_checked_at)}`;
+    } else {
+      text = autoOn ? "尚未检查更新，程序会自动检查。" : "自动检查更新已关闭，可点击“立即检查”。";
+    }
+    statusEl.textContent = text;
+    statusEl.classList.toggle("error", !!(info && info.phase === "error"));
+    statusEl.classList.toggle("ready", !!(info && info.pending));
+    if (applyBtn) {
+      applyBtn.classList.toggle("hidden", !canApply);
+      applyBtn.disabled = !(info && info.can_install);
+      applyBtn.title = info && info.can_install ? "" : "当前运行方式不支持自动安装更新";
+    }
+    if (notesEl) {
+      const notes = info && info.pending ? String(info.notes || "") : "";
+      notesEl.textContent = notes;
+      notesEl.classList.toggle("hidden", !notes);
+    }
+  }
+
+  async function loadUpdateStatus(silent = true) {
+    try {
+      const data = await api("/api/update/status");
+      state.update = data.update;
+      renderUpdateStatus();
+    } catch (err) {
+      if (!silent) toast(err.message, "err", 4000);
+    }
+  }
+
+  function startUpdatePolling() {
+    stopUpdatePolling();
+    state.updatePoll = setInterval(() => {
+      if (state.view === "settings") loadUpdateStatus(true);
+    }, 3000);
+  }
+
+  function stopUpdatePolling() {
+    if (state.updatePoll) {
+      clearInterval(state.updatePoll);
+      state.updatePoll = null;
+    }
+  }
+
+  $("update-check-btn").addEventListener("click", async () => {
+    const btn = $("update-check-btn");
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const label = btn.textContent;
+    btn.textContent = "检查中…";
+    try {
+      await api("/api/update/check", { method: "POST" });
+      toast("已开始检查更新", "ok");
+      await loadUpdateStatus(true);
+    } catch (err) {
+      toast(err.message, "err", 5000);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  });
+
+  $("update-apply-btn").addEventListener("click", async () => {
+    const ok = await confirmDialog("安装更新", "程序将立即退出并静默安装更新，安装完成后自动重新启动。是否继续？", "立即安装");
+    if (!ok) return;
+    try {
+      await api("/api/update/apply", { method: "POST" });
+      toast("正在退出并安装更新…", "ok");
+      const statusEl = $("update-status");
+      if (statusEl) statusEl.textContent = "正在退出并安装更新，请稍候…";
+    } catch (err) {
+      toast(err.message, "err", 5000);
+    }
+  });
 
   async function applyTemplate(template) {
     if (!template) return;

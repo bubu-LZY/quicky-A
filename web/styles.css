@@ -1186,9 +1186,15 @@ html.dark .tiny-btn:hover { background: #3a3a3c; }
 .sub-desc { margin-top: 3px; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
 .prompt-section-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .prompt-area { min-height: 220px !important; }
-#settings-run-card .switch-row { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 6px; }
+#settings-run-card .switch-row, #settings-update-card .switch-row { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 6px; }
 #settings-template-card .template-strip { margin-bottom: 8px; }
 #settings-template-card .field-help { margin-top: 2px; }
+.update-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft); flex-wrap: wrap; }
+.update-status { font-size: 12.5px; color: var(--muted); line-height: 1.5; min-width: 0; flex: 1 1 260px; }
+.update-status.ready { color: var(--accent); font-weight: 600; }
+.update-status.error { color: var(--red); }
+.update-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.update-notes { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: var(--field); font-size: 12px; color: var(--muted); white-space: pre-wrap; line-height: 1.55; max-height: 160px; overflow-y: auto; }
 
 .quick-pick-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .dual-row { margin-top: 14px; padding-top: 4px; border-top: 1px solid var(--line-soft); }

@@ -47,8 +47,11 @@ CONVERSATIONS_DIR = DATA_ROOT / "conversations"
 SKILLS_DIR = DATA_ROOT / "skills"
 AGENT_FILES_DIR = DATA_ROOT / "agent_files"
 SCHEDULES_PATH = DATA_ROOT / "schedules.json"
+UPDATES_DIR = DATA_ROOT / "updates"
+UPDATE_STATE_PATH = DATA_ROOT / "update_state.json"
+UPDATE_PENDING_PATH = DATA_ROOT / "update_pending.json"
 
-for _dir in (UPLOADS_DIR, TASKS_DIR, RESULTS_DIR, TEMPLATES_DIR, LOGS_DIR, CONVERSATIONS_DIR, SKILLS_DIR, AGENT_FILES_DIR):
+for _dir in (UPLOADS_DIR, TASKS_DIR, RESULTS_DIR, TEMPLATES_DIR, LOGS_DIR, CONVERSATIONS_DIR, SKILLS_DIR, AGENT_FILES_DIR, UPDATES_DIR):
     _dir.mkdir(parents=True, exist_ok=True)
 
 DEFAULT_SETTINGS: dict[str, Any] = {
@@ -66,6 +69,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "second_model": "",
     "network_ips": [],
     "agent_model": "",
+    "auto_update": True,
 }
 
 

@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI
 
-from . import agent, batch, mcp_server, network, scheduler, schedules, skills, storage, task_service
+from . import agent, batch, mcp_server, network, scheduler, schedules, skills, storage, task_service, updater
 from .file_parse import SUPPORTED_EXTENSIONS, ParseOptions, parse_file
 from .result_parse import output_headers, output_headers_dual, parse_result_record
 from .schedules import normalize_weekdays
@@ -307,6 +307,27 @@ async def system_info() -> dict[str, Any]:
     }
 
 
+@app.get("/api/update/status")
+async def update_status() -> dict[str, Any]:
+    return {"update": updater.public_status()}
+
+
+@app.post("/api/update/check")
+async def update_check() -> dict[str, Any]:
+    updater.trigger_manual_check()
+    return {"update": updater.public_status()}
+
+
+@app.post("/api/update/apply")
+async def update_apply() -> dict[str, Any]:
+    if not updater.pending_update():
+        raise HTTPException(status_code=400, detail="没有已下载完成的更新")
+    if not updater.can_install():
+        raise HTTPException(status_code=400, detail="当前运行方式不支持自动安装更新")
+    updater.apply_now()
+    return {"ok": True, "applying": True}
+
+
 @app.get("/api/network/interfaces")
 async def network_interfaces() -> dict[str, Any]:
     settings = storage.read_settings()
@@ -504,6 +525,7 @@ def _normalize_settings(payload: dict[str, Any], base: Optional[dict[str, Any]] 
         "second_model": _text(merged.get("second_model"), 300),
         "network_ips": _network_names(merged.get("network_ips")),
         "agent_model": _text(merged.get("agent_model"), 300),
+        "auto_update": _bool(merged.get("auto_update"), True),
     }
 
 
@@ -517,6 +539,8 @@ async def update_settings(request: Request) -> dict[str, Any]:
     payload = await _body(request)
     current = storage.read_settings()
     settings = storage.write_settings(_normalize_settings(payload, current))
+    if settings.get("auto_update") and not current.get("auto_update"):
+        updater.trigger_auto_check()
     return {"settings": settings}
 
 

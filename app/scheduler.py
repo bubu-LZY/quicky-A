@@ -95,15 +95,18 @@ def start() -> None:
 
 async def stop() -> None:
     global BACKEND_TASK
-    if BACKEND_TASK is not None:
-        BACKEND_TASK.cancel()
+    task = BACKEND_TASK
+    BACKEND_TASK = None
+    if task is not None:
+        task.cancel()
         try:
-            await BACKEND_TASK
+            await task
+        except asyncio.CancelledError:
+            pass
         except Exception:
             pass
-        BACKEND_TASK = None
-    for task in list(RUNNING.values()):
-        task.cancel()
+    for running in list(RUNNING.values()):
+        running.cancel()
     RUNNING.clear()
 
 

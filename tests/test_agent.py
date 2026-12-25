@@ -260,6 +260,7 @@ def main() -> None:
     else:
         cmd = [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(app_port), "--log-level", "warning"]
     env["BATCHSTUDIO_NO_BROWSER"] = "1"
+    env["QXA_UPDATE_DISABLE"] = "1"
     if exe:
         env["BATCHSTUDIO_SKIP_LOCK"] = "1"
     proc = subprocess.Popen(
