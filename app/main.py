@@ -7,12 +7,14 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import socket
 import sys
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import quote
 import httpx
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -1022,6 +1024,152 @@ async def download_jsonl(task_id: str):
     return FileResponse(path, media_type="application/x-ndjson", filename=f"{task_id}_results.jsonl")
 
 
+# ── AI 智能体：会话附件 ───────────────────────────────────────────────
+
+# 对话附件允许表格、常见文档与图片；禁止可执行/脚本文件
+AGENT_ATTACHMENT_EXTENSIONS = set(SUPPORTED_EXTENSIONS) | {
+    ".json", ".jsonl", ".md", ".log", ".yaml", ".yml", ".xml", ".html", ".htm",
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".pdf", ".zip",
+}
+
+
+def _safe_attachment_name(raw: Any) -> str:
+    name = Path(str(raw or "附件")).name
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", name).strip(" .")
+    if not name:
+        name = "附件"
+    if len(name) > 120:
+        stem, dot, ext = name.rpartition(".")
+        name = (stem[: max(1, 120 - len(ext) - 1)] + dot + ext) if dot else name[:120]
+    return name
+
+
+async def _save_agent_attachment(file: UploadFile) -> dict[str, Any]:
+    name = _safe_attachment_name(file.filename)
+    suffix = Path(name).suffix.lower()
+    if suffix not in AGENT_ATTACHMENT_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"不支持的附件类型：{suffix or '未知'}，请上传 CSV/Excel 表格或常见文档、图片",
+        )
+    token = storage.new_id()
+    folder = storage.AGENT_UPLOADS_DIR / token
+    folder.mkdir(parents=True, exist_ok=True)
+    save_path = folder / name
+    size = 0
+    try:
+        with save_path.open("wb") as out:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > MAX_UPLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail="附件超过 300MB 限制")
+                out.write(chunk)
+        if size == 0:
+            raise HTTPException(status_code=400, detail="附件内容为空")
+    except Exception:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    return {
+        "file_token": token,
+        "name": name,
+        "size": size,
+        "suffix": suffix,
+        "tabular": suffix in SUPPORTED_EXTENSIONS,
+        "url": f"/api/agent/files/_uploads/{token}/{quote(name)}",
+    }
+
+
+@app.post("/api/agent/attachments")
+async def agent_upload_attachment(file: UploadFile = File(...)) -> dict[str, Any]:
+    """上传对话附件（先暂存草稿，发送消息时归入对应会话）。"""
+    return {"attachment": await _save_agent_attachment(file)}
+
+
+@app.post("/api/agent/attachments/text")
+async def agent_upload_pasted_text(request: Request) -> dict[str, Any]:
+    """把从 Excel/表格中复制粘贴的文本直接保存为可跑批的表格附件。"""
+    payload = await _body(request)
+    text = _text(payload.get("text"), 3_000_000)
+    if not text.strip():
+        raise HTTPException(status_code=400, detail="粘贴内容为空")
+    lines = [line for line in text.splitlines() if line.strip()]
+    if not lines:
+        raise HTTPException(status_code=400, detail="粘贴内容为空")
+    suffix = ".tsv" if "\t" in lines[0] else ".csv"
+    name = _safe_attachment_name(payload.get("name") or ("粘贴表格" + suffix))
+    if not Path(name).suffix:
+        name += suffix
+    data = text.encode("utf-8-sig")
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="粘贴内容超过 300MB 限制")
+    token = storage.new_id()
+    folder = storage.AGENT_UPLOADS_DIR / token
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / name).write_bytes(data)
+    return {
+        "attachment": {
+            "file_token": token,
+            "name": name,
+            "size": len(data),
+            "suffix": Path(name).suffix.lower(),
+            "tabular": True,
+            "url": f"/api/agent/files/_uploads/{token}/{quote(name)}",
+        }
+    }
+
+
+def _consume_agent_attachments(cid: str, raw: Any) -> tuple[list[dict[str, Any]], list[tuple[Path, Path]]]:
+    """把已上传的草稿附件移入会话工作目录，返回附件元信息与失败回滚记录。"""
+    items = raw if isinstance(raw, list) else []
+    if not items:
+        return [], []
+    if len(items) > 20:
+        raise HTTPException(status_code=400, detail="单条消息最多附带 20 个文件")
+    uploads = agent.workspace_dir(cid) / "uploads"
+    uploads.mkdir(parents=True, exist_ok=True)
+    result: list[dict[str, Any]] = []
+    moved: list[tuple[Path, Path]] = []
+    for item in items:
+        token = ""
+        if isinstance(item, dict):
+            token = str(item.get("file_token") or item.get("token") or "").strip()
+        elif isinstance(item, str):
+            token = item.strip()
+        if not re.fullmatch(r"[0-9a-f]{32}", token):
+            raise HTTPException(status_code=400, detail="附件标识无效，请重新上传")
+        folder = storage.AGENT_UPLOADS_DIR / token
+        files = [p for p in folder.iterdir() if p.is_file()] if folder.exists() else []
+        if len(files) != 1:
+            raise HTTPException(status_code=400, detail="附件不存在或已过期，请重新上传")
+        src = files[0]
+        target_name = _safe_attachment_name(src.name)
+        target = uploads / target_name
+        idx = 2
+        while target.exists():
+            stem, dot, ext = target_name.rpartition(".")
+            base = stem if dot else target_name
+            target = uploads / f"{base}_{idx}{dot + ext if dot else ''}"
+            idx += 1
+        try:
+            shutil.move(str(src), str(target))
+        except OSError as exc:
+            raise HTTPException(status_code=400, detail=f"附件保存失败：{exc}")
+        moved.append((target, folder))
+        rel = f"uploads/{target.name}"
+        result.append({
+            "name": target.name,
+            "path": rel,
+            "size": target.stat().st_size,
+            "suffix": target.suffix.lower(),
+            "tabular": target.suffix.lower() in SUPPORTED_EXTENSIONS,
+            "url": f"/api/agent/files/{cid}/{quote(rel)}",
+        })
+    return result, moved
+
+
 # ── AI 智能体：会话 ───────────────────────────────────────────────────
 
 
@@ -1075,10 +1223,22 @@ async def agent_delete_conversation(cid: str) -> dict[str, Any]:
 
 @app.post("/api/agent/conversations/{cid}/messages")
 async def agent_send_message(cid: str, request: Request) -> dict[str, Any]:
+    if agent.read_conversation(cid) is None:
+        raise HTTPException(status_code=404, detail="会话不存在或已删除")
     payload = await _body(request)
     content = _text(payload.get("content"), 20000)
     skill = _text(payload.get("skill"), 120)
-    conv = _agent_call(agent.start_turn, cid, content, skill)
+    attachments, moved = _consume_agent_attachments(cid, payload.get("attachments"))
+    try:
+        conv = _agent_call(agent.start_turn, cid, content, skill, attachments)
+    except Exception:
+        for target, folder in moved:
+            try:
+                if target.exists():
+                    shutil.move(str(target), str(folder / target.name))
+            except OSError:
+                pass
+        raise
     return {"conversation": conv}
 
 

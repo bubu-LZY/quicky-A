@@ -103,6 +103,7 @@ class TurnContext:
     conversation_id: str
     workspace: Path
     artifacts: list[dict[str, Any]] = field(default_factory=list)
+    attachments: list[dict[str, Any]] = field(default_factory=list)
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -490,9 +491,10 @@ def _write_rows_csv(path: Path, columns: list[str], rows: list[Any]) -> None:
 
 @_tool(
     "create_batch_task",
-    "创建并立即启动一个批量质检任务。数据来源三选一：file_path（本地 CSV/Excel 文件路径）、rows（直接提供的数据行，字符串数组的数组或对象数组，可配合 columns）。配置默认取“设置”，可通过 template_id/template_name 套用模板，或直接指定 prompt、model、second_model、dual_model_enabled、expected_fields 等参数覆盖。",
+    "创建并立即启动一个批量质检任务。数据来源四选一：attachment（本轮用户在对话中上传的附件文件名）、file_path（本地 CSV/Excel 文件路径，可直接用本轮上传附件的相对路径如 uploads/xxx.csv）、rows（直接提供的数据行，字符串数组的数组或对象数组，可配合 columns）。配置默认取“设置”，可通过 template_id/template_name 套用模板，或直接指定 prompt、model、second_model、dual_model_enabled、expected_fields 等参数覆盖。",
     {
-        "file_path": {"type": "string", "description": "本地表格文件路径（绝对路径或当前会话工作目录下的相对路径）"},
+        "attachment": {"type": "string", "description": "本轮用户上传附件的文件名或相对路径，优先使用"},
+        "file_path": {"type": "string", "description": "本地表格文件路径（绝对路径或当前会话工作目录下的相对路径，如 uploads/xxx.csv）"},
         "rows": {"type": "array", "description": "直接提供的数据行：对象数组（推荐）或数组的数组", "items": {}},
         "columns": {"type": "array", "description": "列名（rows 为数组数组时使用）", "items": {"type": "string"}},
         "file_name": {"type": "string", "description": "任务显示的文件名（可选）"},
@@ -546,6 +548,23 @@ async def tool_create_batch_task(ctx: TurnContext, args: dict[str, Any]) -> Any:
     opts = task_service.parse_options(payload)
     token = storage.new_id()
     display_name = _text(args.get("file_name"), 200)
+
+    attachment = _text(args.get("attachment"), 200)
+    if attachment and not args.get("file_path"):
+        matched = None
+        for item in ctx.attachments:
+            name = str(item.get("name") or "")
+            rel = str(item.get("path") or "")
+            if attachment in (name, rel) or attachment == name.rsplit("/", 1)[-1]:
+                matched = item
+                break
+        if matched is not None:
+            args["file_path"] = matched["path"]
+        elif (ctx.workspace / attachment).is_file():
+            args["file_path"] = attachment
+        else:
+            available = "、".join(str(i.get("name")) for i in ctx.attachments) or "无"
+            raise AgentError(f"未找到本轮上传的附件：{attachment}。当前可用附件：{available}")
 
     rows_arg = args.get("rows")
     if isinstance(rows_arg, list) and rows_arg:
@@ -1335,12 +1354,18 @@ def _content_text(message: Any) -> str:
     return ""
 
 
-def _system_prompt(conv: dict[str, Any], skill_items: list[dict[str, Any]], cid: str) -> str:
+def _system_prompt(
+    conv: dict[str, Any],
+    skill_items: list[dict[str, Any]],
+    cid: str,
+    attachments: Optional[list[dict[str, Any]]] = None,
+) -> str:
     now = _dt.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
+    ws = workspace_dir(cid)
     lines = [
         "你是 Quick小A 内置的 AI 智能体，运行在用户的电脑上，帮助用户完成对话质检相关的一切工作。",
         f"当前时间：{now}",
-        f"当前会话工作目录：{workspace_dir(cid)}",
+        f"当前会话工作目录：{ws}",
         "你可以通过工具完成这些工作：",
         "1. 管理跑批任务：查询任务、创建并启动跑批（支持单模型/双模型、套用模板、直接传入表格数据）、等待任务、暂停/继续/停止/删除、读取结果与失败明细。",
         "2. 管理质检模板、运行设置、表格文件；读取任意本地表格并预览。",
@@ -1352,6 +1377,7 @@ def _system_prompt(conv: dict[str, Any], skill_items: list[dict[str, Any]], cid:
         "",
         "规则：",
         "- 涉及真实数据时先调用工具，不要编造任务 ID、文件名或统计数字。",
+        "- 用户可通过对话输入框的上传按钮、拖拽文件、Ctrl+V 粘贴文件或粘贴表格内容来添加附件；附件路径会自动出现在下方“本轮用户上传的附件”中，不要再向用户索要本地文件路径。",
         "- 用户可在消息中通过 /技能名 同时引用多个技能（例如“/质检日报 /风险分析 汇总今日结果”）；被引用的技能正文会完整附在下方，必须按全部引用技能的步骤协作执行，不要只挑其中一个；若多个技能都产出文件，在回复中分别给出链接。",
         "- 用户没有用 / 引用技能时，可先调用 list_skills 查看，再按名称/描述主动匹配一个或多个技能并调用 read_skill；需要参考文档、模板或脚本时调用 list_skill_files / read_skill_file。",
         "- 需要运行技能自带脚本时使用 run_skill_script（可通过环境变量 SKILL_DIR 访问技能包内其他文件）；没有匹配技能时直接使用通用工具完成。",
@@ -1374,6 +1400,15 @@ def _system_prompt(conv: dict[str, Any], skill_items: list[dict[str, Any]], cid:
                 f"包内文件：{file_list}",
                 "",
             ]
+    if attachments:
+        lines += ["", "本轮用户上传的附件（已保存在会话工作目录；发起跑批时可直接把“相对路径”或“完整路径”传给 create_batch_task 的 file_path，或把文件名传给 attachment）："]
+        for item in attachments:
+            rel = str(item.get("path") or "")
+            name = str(item.get("name") or rel)
+            full = ws / rel if rel and not Path(rel).is_absolute() else Path(rel)
+            lines.append(f"- {name} | 相对路径：{rel} | 完整路径：{full} | 大小：{int(item.get('size') or 0)} 字节")
+    else:
+        lines += ["", "本轮用户上传的附件：无（如需跑批自有表格，等待用户上传或粘贴文件后再调用 create_batch_task）。"]
     return "\n".join(lines)
 
 
@@ -1424,17 +1459,57 @@ def _tool_result_summary(name: str, result: Any, ok: bool) -> str:
     return "完成"
 
 
-def _append_user_turn(conv: dict[str, Any], content: str, skill_refs: list[str]) -> None:
+def _normalize_attachments(raw: Any, cid: str) -> list[dict[str, Any]]:
+    """规范化本轮附件元数据，并确认文件确实位于当前会话工作目录内。"""
+    items = raw if isinstance(raw, list) else []
+    ws = workspace_dir(cid).resolve()
+    result: list[dict[str, Any]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        rel = str(item.get("path") or "").strip().lstrip("/\\")
+        if not rel:
+            continue
+        target = (ws / rel).resolve()
+        try:
+            target.relative_to(ws)
+        except ValueError:
+            raise AgentError("附件路径无效")
+        if not target.is_file():
+            raise AgentError(f"附件不存在：{item.get('name') or rel}")
+        result.append({
+            "name": str(item.get("name") or target.name),
+            "path": rel.replace("\\", "/"),
+            "size": int(item.get("size") or target.stat().st_size),
+            "tabular": bool(item.get("tabular")),
+            "url": str(item.get("url") or _file_url(cid, rel.replace("\\", "/"))),
+        })
+    return result
+
+
+def _append_user_turn(
+    conv: dict[str, Any],
+    content: str,
+    skill_refs: list[str],
+    attachments: Optional[list[dict[str, Any]]] = None,
+) -> None:
     now = storage.now_iso()
     title = re.sub(r"\s+", " ", content).strip()
     if not conv.get("messages") and conv.get("title") in ("", "新对话") and title:
         conv["title"] = title[:40]
     refs = [str(s) for s in skill_refs if s]
+    atts = [dict(a) for a in (attachments or [])]
     conv["messages"].append({
         "id": storage.new_id(), "role": "user", "content": content,
         "ts": now, "skill": refs[0] if refs else "", "skills": refs,
+        "attachments": atts,
     })
-    conv["history"].append({"role": "user", "content": content})
+    history_content = content
+    if atts:
+        ws = workspace_dir(str(conv["id"]))
+        lines = [f"[已上传附件：{a['name']}，相对路径：{a['path']}，完整路径：{ws / a['path']}]" for a in atts]
+        history_content = (content + "\n" + "\n".join(lines)).strip()
+    conv["history"].append({"role": "user", "content": history_content})
     if refs:
         conv["skills"] = refs
         conv["skill"] = ",".join(refs)
@@ -1450,21 +1525,29 @@ def _append_user_turn(conv: dict[str, Any], content: str, skill_refs: list[str])
     })
 
 
-def start_turn(cid: str, content: str, skill: str = "") -> dict[str, Any]:
+def start_turn(
+    cid: str,
+    content: str,
+    skill: str = "",
+    attachments: Optional[list[dict[str, Any]]] = None,
+) -> dict[str, Any]:
     """同步写入用户消息并启动后台任务。"""
     conv = read_conversation(cid)
     if conv is None:
         raise AgentError("会话不存在或已删除")
     if is_running(cid):
         raise AgentError("当前会话仍在运行，请等待完成或先停止")
+    atts = _normalize_attachments(attachments, cid)
     content = str(content or "").strip()
+    if not content:
+        content = "请处理我上传的附件：" + "、".join(a["name"] for a in atts) if atts else ""
     if not content:
         raise AgentError("请输入内容")
     _llm_config()  # 提前校验密钥与模型
     skill_refs = parse_skill_refs(content, skill)
-    _append_user_turn(conv, content, skill_refs)
+    _append_user_turn(conv, content, skill_refs, atts)
     write_conversation(conv)
-    task = asyncio.create_task(_run_turn(cid, content, skill_refs))
+    task = asyncio.create_task(_run_turn(cid, content, skill_refs, atts))
     RUNNING[cid] = task
     conv = read_conversation(cid) or conv
     return conversation_public(conv)
@@ -1489,7 +1572,12 @@ async def run_turn_sync(cid: str, content: str, skill: str = "") -> dict[str, An
     }
 
 
-async def _run_turn(cid: str, content: str, skill_refs: list[str]) -> None:
+async def _run_turn(
+    cid: str,
+    content: str,
+    skill_refs: list[str],
+    attachments: Optional[list[dict[str, Any]]] = None,
+) -> None:
     conv = read_conversation(cid)
     if conv is None:
         RUNNING.pop(cid, None)
@@ -1507,7 +1595,11 @@ async def _run_turn(cid: str, content: str, skill_refs: list[str]) -> None:
         conv["messages"].append(assistant_msg)
     history: list[dict[str, Any]] = conv.get("history") or []
     snapshot_len = max(0, len(history) - 1)  # 去掉本轮刚追加的 user 消息后作为回滚点
-    ctx = TurnContext(conversation_id=cid, workspace=workspace_dir(cid))
+    ctx = TurnContext(
+        conversation_id=cid,
+        workspace=workspace_dir(cid),
+        attachments=list(attachments or []),
+    )
 
     skill_items = []
     for sid in skill_refs:
@@ -1528,7 +1620,7 @@ async def _run_turn(cid: str, content: str, skill_refs: list[str]) -> None:
     try:
         cfg = _llm_config()
         client, http_client = _make_client(cfg)
-        system_prompt = _system_prompt(conv, skill_items, cid)
+        system_prompt = _system_prompt(conv, skill_items, cid, list(attachments or []))
         for step_index in range(MAX_STEPS):
             messages = [{"role": "system", "content": system_prompt}] + _trim_history(history)
             kwargs: dict[str, Any] = {

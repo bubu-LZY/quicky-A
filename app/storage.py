@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -46,12 +47,13 @@ SETTINGS_PATH = DATA_ROOT / "settings.json"
 CONVERSATIONS_DIR = DATA_ROOT / "conversations"
 SKILLS_DIR = DATA_ROOT / "skills"
 AGENT_FILES_DIR = DATA_ROOT / "agent_files"
+AGENT_UPLOADS_DIR = AGENT_FILES_DIR / "_uploads"
 SCHEDULES_PATH = DATA_ROOT / "schedules.json"
 UPDATES_DIR = DATA_ROOT / "updates"
 UPDATE_STATE_PATH = DATA_ROOT / "update_state.json"
 UPDATE_PENDING_PATH = DATA_ROOT / "update_pending.json"
 
-for _dir in (UPLOADS_DIR, TASKS_DIR, RESULTS_DIR, TEMPLATES_DIR, LOGS_DIR, CONVERSATIONS_DIR, SKILLS_DIR, AGENT_FILES_DIR, UPDATES_DIR):
+for _dir in (UPLOADS_DIR, TASKS_DIR, RESULTS_DIR, TEMPLATES_DIR, LOGS_DIR, CONVERSATIONS_DIR, SKILLS_DIR, AGENT_FILES_DIR, AGENT_UPLOADS_DIR, UPDATES_DIR):
     _dir.mkdir(parents=True, exist_ok=True)
 
 DEFAULT_SETTINGS: dict[str, Any] = {
@@ -215,5 +217,12 @@ def cleanup_uploads(max_age_hours: int = 24) -> None:
         try:
             if path.stat().st_mtime < cutoff:
                 path.unlink()
+        except OSError:
+            pass
+    # 对话中上传但尚未发送的草稿附件
+    for folder in AGENT_UPLOADS_DIR.iterdir():
+        try:
+            if folder.is_dir() and folder.stat().st_mtime < cutoff:
+                shutil.rmtree(folder, ignore_errors=True)
         except OSError:
             pass

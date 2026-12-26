@@ -470,18 +470,21 @@
                 </div>
                 <div class="agent-title-wrap">
                   <div class="agent-title" id="agent-title">新对话</div>
-                  <div class="agent-sub" id="agent-sub">在消息中输入 / 调用技能，可一次引用多个技能（如 /质检日报 /风险分析）</div>
+                  <div class="agent-sub" id="agent-sub">支持上传/拖拽/粘贴表格发起跑批；输入 / 调用技能，可一次引用多个技能</div>
                 </div>
               </div>
               <button class="btn btn-secondary btn-sm" id="agent-skills-shortcut" type="button" title="导入与管理技能包">技能包</button>
             </div>
             <div class="agent-messages" id="agent-messages"></div>
-            <div class="agent-composer">
+            <div class="agent-composer" id="agent-composer">
               <div class="agent-skill-chips hidden" id="agent-skill-chips"></div>
               <div class="agent-skill-menu hidden" id="agent-skill-menu"></div>
-              <textarea class="input agent-input" id="agent-input" rows="2" placeholder="例如：/质检日报 /风险分析 汇总今日结果并生成报告；输入 / 可补全技能（Enter 发送，Shift+Enter 换行）"></textarea>
+              <div class="agent-attachments hidden" id="agent-attachments"></div>
+              <input type="file" id="agent-file-input" class="hidden" multiple accept=".csv,.tsv,.txt,.xlsx,.xls,.xlsm,.xlsb,.ods,.json,.jsonl,.md,.log,.yaml,.yml,.xml,.html,.htm,.png,.jpg,.jpeg,.gif,.webp,.bmp,.pdf,.zip">
+              <textarea class="input agent-input" id="agent-input" rows="2" placeholder="输入消息，可上传/拖拽/粘贴表格或文件发起跑批；输入 / 调用技能（Enter 发送，Shift+Enter 换行）"></textarea>
               <div class="agent-composer-actions">
                 <span class="agent-hint" id="agent-hint">智能体会调用 MCP 工具取数、执行技能、编写代码生成报告</span>
+                <button class="btn btn-secondary btn-sm" id="agent-upload-btn" type="button" title="上传表格或文件（也支持拖拽、Ctrl+V 粘贴）"><svg><use href="#i-upload"/></svg>上传文件</button>
                 <button class="btn btn-secondary btn-sm hidden" id="agent-stop-btn" type="button"><svg><use href="#i-stop"/></svg>停止</button>
                 <button class="btn btn-primary btn-sm" id="agent-send-btn" type="button">发送</button>
               </div>

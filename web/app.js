@@ -36,6 +36,8 @@
       pollTimer: null,
       sending: false,
       loaded: false,
+      attachments: [],
+      uploading: false,
     },
     detail: {
       id: null,
@@ -2673,7 +2675,7 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
     box.innerHTML = `<div class="agent-empty">
       <div class="agent-empty-icon">${SVG("spark")}</div>
       <div class="agent-empty-title">开始新的对话</div>
-      <div class="agent-empty-desc">我可以调用工具查看跑批任务、读取结果、写代码生成报告与图表；在消息里输入 / 可引用一个或多个你导入的技能包，也可交给定时任务自动运行。</div>
+      <div class="agent-empty-desc">我可以调用工具查看跑批任务、读取结果、写代码生成报告与图表；点击「上传文件」、拖拽或粘贴表格即可在对话中发起跑批；输入 / 可引用一个或多个你导入的技能包，也可交给定时任务自动运行。</div>
       <div class="agent-prompts">
         ${AGENT_PROMPTS.map((p) => `<button class="agent-prompt" type="button" data-agent-prompt="${escapeHtml(p)}">${escapeHtml(p)}</button>`).join("")}
       </div>
@@ -2709,7 +2711,10 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
         ? msg.skills
         : (msg.skill ? String(msg.skill).split(/[,，]/).filter(Boolean) : []);
       const skill = skillKeys.length ? `<div class="agent-msg-meta">技能：${escapeHtml(skillLabel(skillKeys.join(",")))}</div>` : "";
-      return `<div class="agent-msg user"><div class="agent-msg-body"><div class="agent-bubble">${escapeHtml(msg.content || "").replace(/\n/g, "<br>")}</div>${skill}</div></div>`;
+      const atts = Array.isArray(msg.attachments) && msg.attachments.length
+        ? `<div class="agent-msg-attachments">${msg.attachments.map((a) => `<a class="agent-msg-attach" href="${escapeHtml(a.url || "#")}" target="_blank" rel="noopener" title="打开 ${escapeHtml(a.name || "")}">${SVG("file")}<span>${escapeHtml(a.name || "附件")}</span></a>`).join("")}</div>`
+        : "";
+      return `<div class="agent-msg user"><div class="agent-msg-body"><div class="agent-bubble">${escapeHtml(msg.content || "").replace(/\n/g, "<br>")}${atts}</div>${skill}</div></div>`;
     }
     const steps = msg.steps || [];
     const running = msg.status === "running";
@@ -2739,7 +2744,7 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
     $("agent-title").textContent = conv?.title || "新对话";
     $("agent-sub").textContent = conv?.running
       ? "智能体正在执行…"
-      : "在消息中输入 / 调用技能，可一次引用多个技能（如 /质检日报 /风险分析）";
+      : "支持上传/拖拽/粘贴表格发起跑批；输入 / 调用技能，可一次引用多个技能";
     const stick = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 160;
     if (!conv || !(conv.messages || []).length) {
       renderAgentEmpty();
@@ -2793,7 +2798,7 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
     }
     if (!state.agent.current) {
       $("agent-title").textContent = "新对话";
-      $("agent-sub").textContent = "在消息中输入 / 调用技能，可一次引用多个技能（如 /质检日报 /风险分析）";
+      $("agent-sub").textContent = "支持上传/拖拽/粘贴表格发起跑批；输入 / 调用技能，可一次引用多个技能";
       renderAgentEmpty();
       $("agent-stop-btn").classList.add("hidden");
       $("agent-send-btn").disabled = false;
@@ -2805,6 +2810,7 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
   async function selectAgentConversation(cid) {
     if (!cid) return;
     closeAgentHistory();
+    clearAgentAttachments();
     if (state.agent.current?.id === cid && state.agent.current?.running) {
       startAgentPolling();
       return;
@@ -2842,11 +2848,88 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
     }
   }
 
+  function clearAgentAttachments() {
+    state.agent.attachments = [];
+    renderAgentAttachments();
+  }
+
+  function renderAgentAttachments() {
+    const box = $("agent-attachments");
+    if (!box) return;
+    const atts = state.agent.attachments || [];
+    box.classList.toggle("hidden", !atts.length);
+    box.innerHTML = atts.map((a, i) => `<span class="agent-attach-chip" title="${escapeHtml(a.name || "")}">
+      ${SVG("file")}<span class="agent-attach-name">${escapeHtml(a.name || "附件")}</span>
+      <span class="agent-attach-size">${escapeHtml(fmtSize(a.size || 0))}</span>
+      <button class="agent-attach-del" type="button" data-agent-attach-del="${i}" title="移除附件">${SVG("x")}</button>
+    </span>`).join("");
+  }
+
+  function updateAgentUploadState() {
+    const btn = $("agent-upload-btn");
+    if (btn) btn.disabled = !!state.agent.uploading;
+  }
+
+  async function uploadAgentFiles(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    if (state.agent.uploading) return toast("附件正在上传，请稍候", "warn");
+    if ((state.agent.attachments || []).length + files.length > 20) {
+      return toast("单条消息最多附带 20 个文件", "warn");
+    }
+    const cid = state.agent.current?.id || null;
+    state.agent.uploading = true;
+    updateAgentUploadState();
+    let added = 0;
+    for (const file of files) {
+      const fd = new FormData();
+      fd.append("file", file);
+      try {
+        const res = await api("/api/agent/attachments", { method: "POST", body: fd, headers: {} });
+        if (cid !== (state.agent.current?.id || null)) continue;
+        state.agent.attachments.push(res.attachment);
+        added++;
+      } catch (err) {
+        toast(`${file.name}：${err.message}`, "err");
+      }
+    }
+    state.agent.uploading = false;
+    updateAgentUploadState();
+    renderAgentAttachments();
+    if (added) toast(`已添加 ${added} 个附件，发送后智能体可直接读取并发起跑批`, "ok");
+  }
+
+  async function uploadAgentPastedText(text) {
+    if (!text || !text.trim()) return;
+    if (state.agent.uploading) return toast("附件正在上传，请稍候", "warn");
+    const cid = state.agent.current?.id || null;
+    state.agent.uploading = true;
+    updateAgentUploadState();
+    try {
+      const res = await api("/api/agent/attachments/text", {
+        method: "POST",
+        body: JSON.stringify({ text }),
+      });
+      if (cid === (state.agent.current?.id || null)) {
+        state.agent.attachments.push(res.attachment);
+        renderAgentAttachments();
+      }
+      return res.attachment;
+    } catch (err) {
+      toast(`粘贴内容保存失败：${err.message}`, "err");
+      return null;
+    } finally {
+      state.agent.uploading = false;
+      updateAgentUploadState();
+    }
+  }
+
   function newAgentConversation() {
     stopAgentPolling();
     state.agent.current = null;
     hideSkillMenu();
     closeAgentHistory();
+    clearAgentAttachments();
     applyAgentConversation(null);
     renderAgentConversations();
     $("agent-input").focus();
@@ -2854,13 +2937,16 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
 
   async function sendAgentMessage() {
     if (state.agent.sending) return;
+    if (state.agent.uploading) return toast("附件仍在上传，请稍候", "warn");
     const input = $("agent-input");
     const text = input.value.trim();
-    if (!text) return;
+    const tokens = (state.agent.attachments || []).map((a) => a.file_token).filter(Boolean);
+    if (!text && !tokens.length) return;
     if (state.agent.current?.running) return toast("智能体正在执行，请稍候或先点击停止", "warn");
     state.agent.sending = true;
     $("agent-send-btn").disabled = true;
     const previous = input.value;
+    const previousAttachments = (state.agent.attachments || []).slice();
     try {
       let cur = state.agent.current;
       if (!cur?.id) {
@@ -2870,16 +2956,19 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
       }
       hideSkillMenu();
       input.value = "";
+      clearAgentAttachments();
       autoGrowAgentInput();
       const res = await api(`/api/agent/conversations/${cur.id}/messages`, {
         method: "POST",
-        body: JSON.stringify({ content: text }),
+        body: JSON.stringify({ content: text, attachments: tokens }),
       });
       applyAgentConversation(res.conversation);
       startAgentPolling();
       loadAgentConversations(true);
     } catch (err) {
       input.value = previous;
+      state.agent.attachments = previousAttachments;
+      renderAgentAttachments();
       autoGrowAgentInput();
       toast(err.message, "err");
     } finally {
@@ -2907,6 +2996,74 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
     if (event.key === "Escape") closeAgentHistory();
   });
   $("agent-send-btn").addEventListener("click", sendAgentMessage);
+  $("agent-upload-btn").addEventListener("click", () => $("agent-file-input").click());
+  $("agent-file-input").addEventListener("change", (event) => {
+    uploadAgentFiles(event.target.files);
+    event.target.value = "";
+  });
+  $("agent-attachments").addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-agent-attach-del]");
+    if (!btn) return;
+    const idx = Number(btn.dataset.agentAttachDel);
+    if (Number.isInteger(idx) && state.agent.attachments[idx]) {
+      state.agent.attachments.splice(idx, 1);
+      renderAgentAttachments();
+    }
+  });
+  $("agent-input").addEventListener("paste", (event) => {
+    const cd = event.clipboardData;
+    if (!cd) return;
+    const files = Array.from(cd.files || []);
+    if (files.length) {
+      event.preventDefault();
+      uploadAgentFiles(files);
+      return;
+    }
+    const text = cd.getData("text/plain") || "";
+    const lines = text.split(/\r?\n/).filter((l) => l.trim());
+    if (lines.length >= 2) {
+      const sep = lines[0].includes("\t") ? "\t" : ",";
+      if (lines[0].split(sep).length >= 2) {
+        event.preventDefault();
+        const input = $("agent-input");
+        const start = input.selectionStart ?? input.value.length;
+        const end = input.selectionEnd ?? input.value.length;
+        input.value = input.value.slice(0, start) + text + input.value.slice(end);
+        input.setSelectionRange(start + text.length, start + text.length);
+        autoGrowAgentInput();
+        uploadAgentPastedText(text).then((att) => {
+          if (att) toast("已识别为表格内容并保存为附件，可直接发起跑批", "ok");
+        });
+      }
+    }
+  });
+  (() => {
+    const composer = $("agent-composer");
+    let depth = 0;
+    const hasFiles = (event) => Array.from(event.dataTransfer?.types || []).includes("Files");
+    composer.addEventListener("dragenter", (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      depth++;
+      composer.classList.add("drop-active");
+    });
+    composer.addEventListener("dragover", (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+    });
+    composer.addEventListener("dragleave", () => {
+      depth = Math.max(0, depth - 1);
+      if (!depth) composer.classList.remove("drop-active");
+    });
+    composer.addEventListener("drop", (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      depth = 0;
+      composer.classList.remove("drop-active");
+      uploadAgentFiles(event.dataTransfer.files);
+    });
+  })();
   $("agent-stop-btn").addEventListener("click", async () => {
     const cur = state.agent.current;
     if (!cur?.id) return;

@@ -1542,3 +1542,17 @@ html.dark .agent-msg.user .agent-bubble { color: #1c1c1e; }
 .agent-skill-menu-item:hover, .agent-skill-menu-item.active { background: var(--accent-softer); }
 .agent-skill-menu-name { font-family: var(--mono); font-size: 12px; font-weight: 650; color: var(--accent); flex: none; }
 .agent-skill-menu-desc { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-attachments { display: flex; flex-wrap: wrap; gap: 6px; }
+.agent-attach-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 4px 6px 4px 9px; font-size: 11.5px; color: var(--text); }
+.agent-attach-chip svg { width: 14px; height: 14px; color: var(--accent); flex: none; }
+.agent-attach-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.agent-attach-size { color: var(--faint); font-size: 10.5px; flex: none; }
+.agent-attach-del { border: 0; background: transparent; color: var(--faint); cursor: pointer; padding: 2px; border-radius: 5px; display: inline-flex; align-items: center; }
+.agent-attach-del:hover { color: var(--red); background: var(--red-soft); }
+.agent-attach-del svg { width: 13px; height: 13px; color: inherit; }
+.agent-msg-attachments { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.agent-msg-attach { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: var(--accent); text-decoration: none; padding: 3px 8px; font-size: 11.5px; }
+.agent-msg-attach:hover { border-color: var(--accent); }
+.agent-msg-attach svg { width: 13px; height: 13px; }
+.agent-composer.drop-active { outline: 2px dashed var(--accent); outline-offset: -4px; background: var(--accent-softer); }
+.agent-drop-tip { position: absolute; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: var(--accent-softer); border: 2px dashed var(--accent); color: var(--accent); font-weight: 650; font-size: 14px; pointer-events: none; }
