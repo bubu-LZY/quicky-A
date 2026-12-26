@@ -2645,6 +2645,8 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
     const box = $("agent-conv-list");
     if (!box) return;
     const items = state.agent.conversations || [];
+    const countEl = $("agent-history-count");
+    if (countEl) countEl.textContent = String(items.length);
     if (!items.length) {
       box.innerHTML = `<div class="agent-conv-empty">还没有历史会话<br>发送第一条消息即可开始</div>`;
       return;
@@ -2800,6 +2802,7 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
 
   async function selectAgentConversation(cid) {
     if (!cid) return;
+    closeAgentHistory();
     if (state.agent.current?.id === cid && state.agent.current?.running) {
       startAgentPolling();
       return;
@@ -2816,10 +2819,32 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
     }
   }
 
+  function closeAgentHistory() {
+    const pop = $("agent-history-pop");
+    const btn = $("agent-history-btn");
+    if (pop) pop.classList.add("hidden");
+    if (btn) btn.setAttribute("aria-expanded", "false");
+  }
+
+  function toggleAgentHistory() {
+    const pop = $("agent-history-pop");
+    const btn = $("agent-history-btn");
+    if (!pop || !btn) return;
+    const opening = pop.classList.contains("hidden");
+    if (opening) {
+      pop.classList.remove("hidden");
+      btn.setAttribute("aria-expanded", "true");
+      loadAgentConversations(true);
+    } else {
+      closeAgentHistory();
+    }
+  }
+
   function newAgentConversation() {
     stopAgentPolling();
     state.agent.current = null;
     hideSkillMenu();
+    closeAgentHistory();
     applyAgentConversation(null);
     renderAgentConversations();
     $("agent-input").focus();
@@ -2869,6 +2894,16 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
   }
 
   $("agent-new-btn").addEventListener("click", newAgentConversation);
+  $("agent-history-btn").addEventListener("click", (event) => {
+    event.stopPropagation();
+    toggleAgentHistory();
+  });
+  $("agent-history-pop").addEventListener("click", (event) => event.stopPropagation());
+  $("agent-history-new").addEventListener("click", () => newAgentConversation());
+  document.addEventListener("click", () => closeAgentHistory());
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeAgentHistory();
+  });
   $("agent-send-btn").addEventListener("click", sendAgentMessage);
   $("agent-stop-btn").addEventListener("click", async () => {
     const cur = state.agent.current;

@@ -453,15 +453,25 @@
         </div>
 
         <div class="agent-layout">
-          <aside class="card agent-side">
-            <div class="agent-side-head">历史会话</div>
-            <div class="agent-conv-list" id="agent-conv-list"><div class="loading-row"><span class="spinner"></span>加载中…</div></div>
-          </aside>
           <section class="card agent-main">
             <div class="agent-main-head">
-              <div class="agent-title-wrap">
-                <div class="agent-title" id="agent-title">新对话</div>
-                <div class="agent-sub" id="agent-sub">在消息中输入 / 调用技能，可一次引用多个技能（如 /质检日报 /风险分析）</div>
+              <div class="agent-head-left">
+                <div class="agent-history-wrap">
+                  <button class="btn btn-secondary btn-sm agent-history-btn" id="agent-history-btn" type="button" aria-expanded="false" title="切换历史对话">
+                    <svg><use href="#i-clock"/></svg>历史对话<span class="agent-history-count" id="agent-history-count">0</span>
+                  </button>
+                  <div class="agent-history-pop hidden" id="agent-history-pop">
+                    <div class="agent-history-pop-head">
+                      <span>历史对话</span>
+                      <button class="btn btn-secondary btn-sm" id="agent-history-new" type="button"><svg><use href="#i-plus"/></svg>新对话</button>
+                    </div>
+                    <div class="agent-conv-list" id="agent-conv-list"><div class="loading-row"><span class="spinner"></span>加载中…</div></div>
+                  </div>
+                </div>
+                <div class="agent-title-wrap">
+                  <div class="agent-title" id="agent-title">新对话</div>
+                  <div class="agent-sub" id="agent-sub">在消息中输入 / 调用技能，可一次引用多个技能（如 /质检日报 /风险分析）</div>
+                </div>
               </div>
               <button class="btn btn-secondary btn-sm" id="agent-skills-shortcut" type="button" title="导入与管理技能包">技能包</button>
             </div>
