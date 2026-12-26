@@ -310,7 +310,7 @@ def main() -> None:
         assert dual_final["success"] == 3 and dual_final["failed"] == 1, dual_final
         assert dual_final["success_b"] == 3 and dual_final["failed_b"] == 1, dual_final
         assert float(dual_final["avg_per_second"]) > 0, dual_final
-        assert float(dual_final["items_per_second"]) >= 0, dual_final
+        assert abs(float(dual_final["items_per_second"]) - float(dual_final["avg_per_second"])) <= 0.05, dual_final
         dual_results = client.get(base + f"/api/tasks/{dual_id}/results?offset=0&limit=10").json()
         print("dual columns:", dual_results["columns"])
         assert dual_results["dual_model_enabled"] is True

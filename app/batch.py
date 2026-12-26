@@ -8,7 +8,6 @@ import os
 import random
 import re
 import time
-from collections import deque
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import urlparse, urlunparse
@@ -476,7 +475,6 @@ async def run_task(task_id: str, runner: Runner, parsed: Optional[ParseResult] =
                 await result_queue.put(record)
 
         workers = [asyncio.create_task(worker()) for _ in range(min(concurrency, len(rows)))]
-        recent: deque[float] = deque(maxlen=400)
         run_start = time.monotonic()
         last_persist = 0.0
 
@@ -514,24 +512,19 @@ async def run_task(task_id: str, runner: Runner, parsed: Optional[ParseResult] =
                         else:
                             failed_b += 1
                     now = time.monotonic()
-                    recent.append(now)
-                    # 实时速度：统计最近 5 秒内返回的结果数，避免早期平均值掩盖当前速度
-                    while recent and now - recent[0] > 5.0:
-                        recent.popleft()
                     task["completed"] = completed
                     task["success"] = success
                     task["failed"] = failed
                     task["success_b"] = success_b
                     task["failed_b"] = failed_b
                     task["progress"] = int(completed / max(len(rows), 1) * 100)
-                    window = min(5.0, max(now - run_start, 0.5))
-                    per_sec = len(recent) / window if window > 0 else 0.0
+                    # 实时速度与平均速度统一按「截止目前已返回记录数 ÷ 累计耗时」计算
+                    total_elapsed = max(now - run_start, 0.001)
+                    per_sec = completed / total_elapsed
                     task["items_per_second"] = round(per_sec, 2)
+                    task["avg_per_second"] = round(per_sec, 2)
                     task["items_per_minute"] = round(per_sec * 60, 2)
                     task["avg_sec"] = round(1 / per_sec, 3) if per_sec > 0 else 0
-                    total_elapsed = now - run_start
-                    if total_elapsed > 0:
-                        task["avg_per_second"] = round(completed / total_elapsed, 2)
                     if completed % 3000 == 0:
                         gc.collect()
                     if now - last_persist >= 0.8 or completed >= len(rows):
