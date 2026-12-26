@@ -57,6 +57,7 @@ def _now_task_id() -> str:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     storage.cleanup_uploads()
+    storage.cleanup_agent_logs()
     batch.mark_interrupted_tasks()
     # 清理上次排序中断留下的临时分块
     for pattern in ("*.jsonl.sort*", "*.jsonl.sorted.tmp"):
@@ -1245,6 +1246,23 @@ async def agent_send_message(cid: str, request: Request) -> dict[str, Any]:
 @app.post("/api/agent/conversations/{cid}/stop")
 async def agent_stop_conversation(cid: str) -> dict[str, Any]:
     return {"ok": agent.stop_conversation(cid)}
+
+
+@app.get("/api/agent/conversations/{cid}/logs")
+async def agent_conversation_logs(cid: str) -> dict[str, Any]:
+    conv = agent.read_conversation(cid)
+    if conv is None:
+        raise HTTPException(status_code=404, detail="会话不存在或已删除")
+    content = storage.read_agent_log(cid)
+    return {
+        "cid": cid,
+        "title": conv.get("title") or "新对话",
+        "content": content,
+        "exists": bool(content),
+        "lines": len(content.splitlines()) if content else 0,
+        "month": storage.current_agent_log_month(),
+        "running": agent.is_running(cid),
+    }
 
 
 @app.get("/api/agent/files/{cid}/{name:path}")

@@ -2977,6 +2977,79 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
     }
   }
 
+  let agentLogTimer = null;
+
+  async function refreshAgentLogView(cid) {
+    const pre = $("agent-log-view");
+    if (!pre) return;
+    try {
+      const data = await api(`/api/agent/conversations/${cid}/logs`);
+      pre.textContent = data.exists ? data.content : "当前对话还没有执行日志。";
+      const meta = $("agent-log-meta");
+      if (meta) {
+        const parts = [`会话：${data.title || "新对话"}`, "只显示当前对话的日志", "日志按自然月保留，每月自动清除旧月份"];
+        if (data.running || state.agent.current?.running) parts.push("正在执行，自动刷新中");
+        meta.textContent = parts.join(" · ");
+      }
+    } catch (err) {
+      pre.textContent = `日志加载失败：${err.message}`;
+    }
+  }
+
+  function openAgentLog() {
+    const cur = state.agent.current;
+    if (!cur?.id) return toast("当前还没有对话，暂无日志", "info");
+    const cid = cur.id;
+    openModal({
+      title: "对话日志",
+      subtitle: "记录这一对话每一步的模型与工具执行情况",
+      wide: true,
+      body: `<div class="agent-log-meta" id="agent-log-meta">正在加载…</div><pre class="agent-log-view" id="agent-log-view">加载中…</pre>`,
+      footer: `<button class="btn btn-secondary" id="agent-log-refresh" type="button">刷新</button><button class="btn btn-secondary" id="agent-log-download" type="button">下载日志</button><button class="btn btn-secondary" id="agent-log-copy" type="button">复制全部</button><button class="btn btn-primary" data-close type="button">关闭</button>`,
+      onMount(root) {
+        refreshAgentLogView(cid);
+        root.querySelector("#agent-log-refresh").addEventListener("click", () => refreshAgentLogView(cid));
+        root.querySelector("#agent-log-copy").addEventListener("click", async () => {
+          const pre = root.querySelector("#agent-log-view");
+          try {
+            await navigator.clipboard.writeText(pre?.textContent || "");
+            toast("日志已复制", "ok");
+          } catch {
+            toast("复制失败，请手动选择日志文本复制", "err");
+          }
+        });
+        root.querySelector("#agent-log-download").addEventListener("click", () => {
+          const pre = root.querySelector("#agent-log-view");
+          const blob = new Blob([pre?.textContent || ""], { type: "text/plain;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          const title = (state.agent.current?.title || "对话日志").replace(/[\\/:*?"<>|]/g, "_").slice(0, 40);
+          link.href = url;
+          link.download = `${title}_${cid.slice(0, 8)}_日志.txt`;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        });
+        if (agentLogTimer) clearInterval(agentLogTimer);
+        agentLogTimer = setInterval(() => {
+          if (!$("agent-log-view")) {
+            clearInterval(agentLogTimer);
+            agentLogTimer = null;
+            return;
+          }
+          if (state.agent.current?.id === cid) refreshAgentLogView(cid);
+        }, 2000);
+      },
+      onClose() {
+        if (agentLogTimer) {
+          clearInterval(agentLogTimer);
+          agentLogTimer = null;
+        }
+      },
+    });
+  }
+
   function autoGrowAgentInput() {
     const el = $("agent-input");
     if (!el) return;
@@ -2996,6 +3069,7 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
     if (event.key === "Escape") closeAgentHistory();
   });
   $("agent-send-btn").addEventListener("click", sendAgentMessage);
+  $("agent-log-btn").addEventListener("click", openAgentLog);
   $("agent-upload-btn").addEventListener("click", () => $("agent-file-input").click());
   $("agent-file-input").addEventListener("change", (event) => {
     uploadAgentFiles(event.target.files);

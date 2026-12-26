@@ -48,12 +48,13 @@ CONVERSATIONS_DIR = DATA_ROOT / "conversations"
 SKILLS_DIR = DATA_ROOT / "skills"
 AGENT_FILES_DIR = DATA_ROOT / "agent_files"
 AGENT_UPLOADS_DIR = AGENT_FILES_DIR / "_uploads"
+AGENT_LOGS_DIR = DATA_ROOT / "agent_logs"
 SCHEDULES_PATH = DATA_ROOT / "schedules.json"
 UPDATES_DIR = DATA_ROOT / "updates"
 UPDATE_STATE_PATH = DATA_ROOT / "update_state.json"
 UPDATE_PENDING_PATH = DATA_ROOT / "update_pending.json"
 
-for _dir in (UPLOADS_DIR, TASKS_DIR, RESULTS_DIR, TEMPLATES_DIR, LOGS_DIR, CONVERSATIONS_DIR, SKILLS_DIR, AGENT_FILES_DIR, AGENT_UPLOADS_DIR, UPDATES_DIR):
+for _dir in (UPLOADS_DIR, TASKS_DIR, RESULTS_DIR, TEMPLATES_DIR, LOGS_DIR, CONVERSATIONS_DIR, SKILLS_DIR, AGENT_FILES_DIR, AGENT_UPLOADS_DIR, AGENT_LOGS_DIR, UPDATES_DIR):
     _dir.mkdir(parents=True, exist_ok=True)
 
 DEFAULT_SETTINGS: dict[str, Any] = {
@@ -226,3 +227,55 @@ def cleanup_uploads(max_age_hours: int = 24) -> None:
                 shutil.rmtree(folder, ignore_errors=True)
         except OSError:
             pass
+
+
+# ── 智能体对话日志（按会话隔离，每月自动清除旧月份）──────────────────
+
+def current_agent_log_month(moment: Optional[datetime] = None) -> str:
+    return (moment or datetime.now()).strftime("%Y-%m")
+
+
+def cleanup_agent_logs(current_month: str = "") -> None:
+    """只保留当前自然月的对话日志目录，跨月后旧月份日志自动清除。"""
+    keep = current_month or current_agent_log_month()
+    if not AGENT_LOGS_DIR.exists():
+        return
+    for child in AGENT_LOGS_DIR.iterdir():
+        try:
+            if child.is_dir() and child.name != keep:
+                shutil.rmtree(child, ignore_errors=True)
+            elif child.is_file() and child.suffix == ".log":
+                child.unlink()
+        except OSError:
+            pass
+
+
+def append_agent_log(cid: str, message: str) -> None:
+    if not cid:
+        return
+    text = str(message or "").strip()
+    if not text:
+        return
+    moment = datetime.now()
+    month = current_agent_log_month(moment)
+    folder = AGENT_LOGS_DIR / month
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{cid}.log"
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(f"[{moment.strftime('%Y-%m-%d %H:%M:%S')}] {text}\n")
+    cleanup_agent_logs(month)
+
+
+def read_agent_log(cid: str, max_chars: int = 300000) -> str:
+    if not cid or not AGENT_LOGS_DIR.exists():
+        return ""
+    texts: list[str] = []
+    for path in sorted(AGENT_LOGS_DIR.glob(f"*/{cid}.log")):
+        try:
+            texts.append(path.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            pass
+    text = "".join(texts)
+    if len(text) > max_chars:
+        text = "…（更早日志已省略）\n" + text[-max_chars:]
+    return text

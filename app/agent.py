@@ -498,13 +498,13 @@ def _write_rows_csv(path: Path, columns: list[str], rows: list[Any]) -> None:
         "rows": {"type": "array", "description": "直接提供的数据行：对象数组（推荐）或数组的数组", "items": {}},
         "columns": {"type": "array", "description": "列名（rows 为数组数组时使用）", "items": {"type": "string"}},
         "file_name": {"type": "string", "description": "任务显示的文件名（可选）"},
-        "prompt": {"type": "string", "description": "质检提示词（覆盖模板/设置中没有提示词的场景）"},
+        "prompt": {"type": "string", "description": "质检提示词，要求模型输出的格式与字段必须写清楚（未套用模板时必填；用户没有现成提示词时，请根据表格列和质检目标自行编写一份简洁提示词，不要留空、也不要反复询问）"},
         "expected_fields": {"type": "array", "description": "期望输出字段名列表", "items": {"type": "string"}},
         "template_id": {"type": "string", "description": "质检模板 ID（可通过 list_templates 获取）"},
         "template_name": {"type": "string", "description": "质检模板名称（与 template_id 二选一）"},
         "model": {"type": "string", "description": "模型名称（可选，默认取设置）"},
-        "second_model": {"type": "string", "description": "双模型质检时的第二个模型名称（可选）"},
-        "dual_model_enabled": {"type": "boolean", "description": "是否启用双模型质检（可选）"},
+        "second_model": {"type": "string", "description": "双模型质检时的第二个模型名称（可选；不传则使用设置中的第二个模型）"},
+        "dual_model_enabled": {"type": "boolean", "description": "是否启用双模型质检（可选；true 时会同时用主模型和第二个模型质检）"},
         "sheet": {"type": "string", "description": "Excel 工作表名（可选）"},
         "header_mode": {"type": "string", "description": "表头模式：auto/first/none（可选）"},
         "concurrency": {"type": "integer", "description": "并发数（可选）"},
@@ -543,6 +543,13 @@ async def tool_create_batch_task(ctx: TurnContext, args: dict[str, Any]) -> Any:
     for key in ("sheet", "header_mode", "header_row", "encoding", "delimiter"):
         if args.get(key) not in (None, ""):
             payload[key] = args.get(key)
+
+    if not template and not str(payload.get("prompt") or "").strip():
+        raise AgentError(
+            "缺少质检提示词：create_batch_task 未套用模板时必须提供 prompt。"
+            "请根据用户要求、表格列名和想要质检的目标编写一份简洁提示词后立即重试；"
+            "如果用户确实没有说明要检查什么，再询问用户。"
+        )
 
     config = task_service.normalize_config(payload, saved, require_prompt=True)
     opts = task_service.parse_options(payload)
@@ -1354,6 +1361,45 @@ def _content_text(message: Any) -> str:
     return ""
 
 
+def _agent_log(cid: str, message: str) -> None:
+    """写入当前会话专属日志；日志失败不影响正常对话。"""
+    try:
+        storage.append_agent_log(cid, message)
+    except Exception:
+        pass
+
+
+def _friendly_llm_error(exc: Exception) -> str:
+    """把模型服务的常见英文报错翻译成可操作的中文提示。"""
+    message = str(exc) or exc.__class__.__name__
+    lower = message.lower()
+    if "no_healthy_account" in lower or "all accounts are temporarily unavailable" in lower:
+        return (
+            "模型服务暂时没有可用账号（no_healthy_account，HTTP 503）。"
+            "请在“设置”中检查模型名称（例如改用网关 /models 列表中的模型）或稍后重试。原始错误：" + message[:300]
+        )
+    if "no such model" in lower or "model_not_found" in lower or "does not exist" in lower and "model" in lower:
+        return "模型不存在或名称无效。请在“设置”中从模型列表重新选择。原始错误：" + message[:300]
+    if "401" in message or "invalid api key" in lower or "incorrect api key" in lower:
+        return "API Key 无效或未授权，请在“设置”中检查接口地址与 API Key。原始错误：" + message[:300]
+    return message
+
+
+def _parse_tool_args(raw_text: str) -> tuple[dict[str, Any], str]:
+    """解析工具参数；兼容模型把 Windows 路径写成单反斜杠导致的非法 JSON。"""
+    try:
+        loaded = json.loads(raw_text)
+    except Exception as exc:
+        repaired = re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", raw_text)
+        try:
+            loaded = json.loads(repaired)
+        except Exception:
+            return {}, f"参数不是合法 JSON：{exc}"
+    if isinstance(loaded, dict):
+        return loaded, ""
+    return {}, "参数必须是 JSON 对象"
+
+
 def _system_prompt(
     conv: dict[str, Any],
     skill_items: list[dict[str, Any]],
@@ -1433,6 +1479,10 @@ def _trim_history(history: list[dict[str, Any]], budget: int = 120000, max_messa
 
 def _tool_result_summary(name: str, result: Any, ok: bool) -> str:
     if not ok:
+        if isinstance(result, dict):
+            message = str(result.get("error") or result.get("message") or "").strip()
+            if message:
+                return f"失败：{message[:240]}"
         return f"失败：{str(result)[:200]}" if isinstance(result, str) else "失败"
     if isinstance(result, dict):
         for key in ("message", "summary", "path", "file_path"):
@@ -1543,10 +1593,20 @@ def start_turn(
         content = "请处理我上传的附件：" + "、".join(a["name"] for a in atts) if atts else ""
     if not content:
         raise AgentError("请输入内容")
-    _llm_config()  # 提前校验密钥与模型
+    try:
+        _llm_config()  # 提前校验密钥与模型
+    except Exception as exc:
+        _agent_log(cid, f"发起失败：{_friendly_llm_error(exc)[:500]}")
+        raise
     skill_refs = parse_skill_refs(content, skill)
     _append_user_turn(conv, content, skill_refs, atts)
     write_conversation(conv)
+    _agent_log(
+        cid,
+        "用户消息：" + content.replace("\n", " ")[:800]
+        + ("｜附件：" + "、".join(a["path"] for a in atts) if atts else "")
+        + ("｜技能：" + "、".join(skill_refs) if skill_refs else ""),
+    )
     task = asyncio.create_task(_run_turn(cid, content, skill_refs, atts))
     RUNNING[cid] = task
     conv = read_conversation(cid) or conv
@@ -1617,11 +1677,22 @@ async def _run_turn(
     use_tools = True
     final_text = ""
     tool_calls_total = 0
+    abort_reason = ""
+    last_tool_note = ""
+    started_at = time.monotonic()
     try:
         cfg = _llm_config()
+        _agent_log(
+            cid,
+            f"开始执行回合：模型={cfg['model']}，接口={cfg['base_url']}，"
+            f"附件={len(attachments or [])} 个，引用技能={len(skill_refs)} 个",
+        )
         client, http_client = _make_client(cfg)
         system_prompt = _system_prompt(conv, skill_items, cid, list(attachments or []))
+        repeat_sig = ""
+        repeat_count = 0
         for step_index in range(MAX_STEPS):
+            step_no = step_index + 1
             messages = [{"role": "system", "content": system_prompt}] + _trim_history(history)
             kwargs: dict[str, Any] = {
                 "model": cfg["model"],
@@ -1633,12 +1704,14 @@ async def _run_turn(
             if use_tools:
                 kwargs["tools"] = TOOL_SCHEMAS
                 kwargs["tool_choice"] = "auto"
+            _agent_log(cid, f"第 {step_no}/{MAX_STEPS} 步：请求模型（历史消息 {len(messages)} 条，工具调用{'开启' if use_tools else '关闭'}）")
             try:
                 completion = await asyncio.wait_for(client.chat.completions.create(**kwargs), timeout=cfg["timeout"] * 2)
             except Exception as exc:
                 text = str(exc).lower()
                 if use_tools and ("tool" in text or "function" in text) and getattr(exc, "status_code", None) in (400, 422, 404, None):
                     use_tools = False
+                    _agent_log(cid, f"第 {step_no}/{MAX_STEPS} 步：模型或接口不支持工具调用，关闭 tools 后重试：{str(exc)[:300]}")
                     continue
                 raise
             if not getattr(completion, "choices", None):
@@ -1649,6 +1722,7 @@ async def _run_turn(
             if not raw_tool_calls:
                 final_text = text or "（模型没有返回内容）"
                 history.append({"role": "assistant", "content": final_text})
+                _agent_log(cid, f"第 {step_no}/{MAX_STEPS} 步：模型返回最终回复（{len(final_text)} 字）")
                 break
             calls: list[dict[str, Any]] = []
             for call in raw_tool_calls:
@@ -1657,6 +1731,7 @@ async def _run_turn(
                 fn_args = getattr(fn, "arguments", None) or (fn.get("arguments") if isinstance(fn, dict) else "")
                 call_id = getattr(call, "id", None) or storage.new_id()
                 calls.append({"id": call_id, "name": fn_name, "arguments": fn_args})
+            _agent_log(cid, f"第 {step_no}/{MAX_STEPS} 步：模型请求工具 {', '.join(str(c['name']) for c in calls)}")
             history.append({
                 "role": "assistant",
                 "content": text,
@@ -1677,14 +1752,15 @@ async def _run_turn(
                 else:
                     raw_text = str(raw_args or "").strip()
                     if raw_text:
-                        try:
-                            loaded = json.loads(raw_text)
-                            if isinstance(loaded, dict):
-                                args = loaded
-                            else:
-                                parse_error = "参数必须是 JSON 对象"
-                        except Exception as exc:
-                            parse_error = f"参数不是合法 JSON：{exc}"
+                        args, parse_error = _parse_tool_args(raw_text)
+                try:
+                    sig = call["name"] + "|" + json.dumps(args, ensure_ascii=False, sort_keys=True, default=str)
+                except Exception:
+                    sig = call["name"] + "|" + str(raw_args)
+                if sig == repeat_sig:
+                    repeat_count += 1
+                else:
+                    repeat_sig, repeat_count = sig, 1
                 started = time.monotonic()
                 ok = True
                 error = ""
@@ -1700,9 +1776,23 @@ async def _run_turn(
                     error = str(exc)[:500]
                     result = {"error": error}
                 duration_ms = int((time.monotonic() - started) * 1000)
+                summary_text = _tool_result_summary(call["name"], result, ok)
+                args_preview = json.dumps(args, ensure_ascii=False, default=str) if ok else str(raw_args)[:500]
+                if ok:
+                    _agent_log(cid, f"  工具 {call['name']} 成功（{duration_ms}ms）：{summary_text[:300]}")
+                else:
+                    _agent_log(cid, f"  工具 {call['name']} 失败（{duration_ms}ms）：{error[:500]}｜参数：{str(raw_args)[:300]}")
+                last_tool_note = f"{call['name']}（{'成功' if ok else '失败'}：{summary_text if ok else error[:120]}）"
                 result_text = result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, default=str)
                 if len(result_text) > MAX_TOOL_RESULT_CHARS:
                     result_text = result_text[:MAX_TOOL_RESULT_CHARS] + "…（结果过长已截断）"
+                if repeat_count >= 2:
+                    hint = (
+                        f"[系统提示] 工具 {call['name']} 以完全相同参数已连续调用 {repeat_count} 次"
+                        + ("且失败" if not ok else "")
+                        + "。不要再次重复相同调用：请修改参数、换用其他工具，或直接向用户说明失败原因与需要补充的信息。"
+                    )
+                    result_text += "\n\n" + hint
                 history.append({
                     "role": "tool",
                     "tool_call_id": call["id"],
@@ -1717,19 +1807,29 @@ async def _run_turn(
                     item = result["file"]
                     if not any(a.get("url") == item.get("url") for a in assistant_msg["artifacts"]):
                         assistant_msg["artifacts"].append({"name": item.get("name"), "size": item.get("size"), "url": item.get("url")})
-                args_preview = json.dumps(args, ensure_ascii=False, default=str) if ok else str(raw_args)[:500]
                 assistant_msg["steps"].append({
                     "id": call["id"],
                     "name": call["name"],
                     "arguments": args_preview[:800],
                     "ok": ok,
-                    "summary": _tool_result_summary(call["name"], result, ok),
+                    "summary": summary_text,
                     "duration_ms": duration_ms,
                     "ts": storage.now_iso(),
                 })
                 write_conversation(conv)
+                if repeat_count >= 3:
+                    abort_reason = f"检测到工具 {call['name']} 连续 {repeat_count} 次以相同参数重复调用，已提前停止重试"
+                    _agent_log(cid, f"  {abort_reason}")
+                    break
+            if abort_reason:
+                break
         else:
             final_text = "已达到最大步骤数（%d 步），任务可能还没有完成。可以让我继续，或把任务拆小一些。" % MAX_STEPS
+            history.append({"role": "assistant", "content": final_text})
+            _agent_log(cid, f"达到最大步骤数（{MAX_STEPS} 步）仍未完成；最近工具：{last_tool_note or '无'}")
+
+        if abort_reason and not final_text:
+            final_text = f"已提前停止：{abort_reason}。请根据日志中的工具报错调整后重试，或把任务拆小一些。"
             history.append({"role": "assistant", "content": final_text})
 
         assistant_msg["content"] = final_text
@@ -1737,19 +1837,22 @@ async def _run_turn(
         assistant_msg["error"] = ""
         conv["history"] = _trim_history(history)
         write_conversation(conv)
+        _agent_log(cid, f"本轮完成：用时 {time.monotonic() - started_at:.1f}s，工具调用 {tool_calls_total} 次")
     except asyncio.CancelledError:
         assistant_msg["status"] = "error"
         assistant_msg["error"] = "已手动停止"
         assistant_msg["content"] = assistant_msg.get("content") or "（已停止执行）"
         conv["history"] = history[:snapshot_len] + [{"role": "user", "content": content}]
         write_conversation(conv)
+        _agent_log(cid, f"本轮被用户手动停止（已执行 {tool_calls_total} 次工具调用）")
     except Exception as exc:
-        message_text = str(exc) or exc.__class__.__name__
+        message_text = _friendly_llm_error(exc)
         assistant_msg["status"] = "error"
         assistant_msg["error"] = message_text[:800]
         assistant_msg["content"] = assistant_msg.get("content") or f"执行失败：{message_text[:600]}"
         conv["history"] = history[:snapshot_len] + [{"role": "user", "content": content}]
         write_conversation(conv)
+        _agent_log(cid, f"本轮失败：{message_text[:800]}")
     finally:
         if client is not None:
             try:
