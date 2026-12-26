@@ -154,11 +154,15 @@ def main() -> None:
     env["BATCHSTUDIO_PORT"] = str(app_port)
     env["BATCHSTUDIO_NO_BROWSER"] = "1"
     env["QXA_UPDATE_DISABLE"] = "1"
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(app_port), "--log-level", "warning"],
-        cwd=str(ROOT),
-        env=env,
-    )
+    exe = os.environ.get("QXIAO_TEST_EXE", "").strip()
+    if exe:
+        env["BATCHSTUDIO_SKIP_LOCK"] = "1"
+        cmd = [exe, "--port", str(app_port)]
+        cwd = str(Path(exe).resolve().parent)
+    else:
+        cmd = [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(app_port), "--log-level", "warning"]
+        cwd = str(ROOT)
+    proc = subprocess.Popen(cmd, cwd=cwd, env=env)
     try:
         wait_server(base)
         with httpx.Client(base_url=base, timeout=30) as client:
