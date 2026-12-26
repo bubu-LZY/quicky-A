@@ -234,7 +234,10 @@ def main() -> None:
             sent2.raise_for_status()
             ok("请处理我上传的附件" in sent2.json()["conversation"]["messages"][-2]["content"], "仅附带文件时自动生成默认提示")
     finally:
-        proc.terminate()
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+        else:
+            proc.terminate()
         try:
             proc.wait(timeout=8)
         except subprocess.TimeoutExpired:

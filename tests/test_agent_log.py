@@ -213,7 +213,10 @@ def main() -> None:
             info = client.get(f"/api/agent/conversations/{cid2}/logs").json()
             ok(info["title"].startswith("缺提示词"), "日志接口返回对应会话标题")
     finally:
-        proc.terminate()
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+        else:
+            proc.terminate()
         try:
             proc.wait(timeout=8)
         except subprocess.TimeoutExpired:
