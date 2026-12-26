@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import codecs
 import gc
+import hashlib
 import json
 import os
 import re
@@ -83,6 +84,26 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def _no_cache_static(request: Request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path.startswith("/static/") or path.startswith("/assets/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
+
+def _asset_version() -> str:
+    digest = hashlib.md5()
+    for name in ("styles.css", "app.js"):
+        try:
+            digest.update(resource_path("web", name).read_bytes())
+        except Exception:
+            pass
+    return digest.hexdigest()[:10]
 
 # 同一时刻只解析一个文件，避免多个大表解析同时抬高内存峰值
 PARSE_LOCK = asyncio.Semaphore(1)
@@ -259,6 +280,7 @@ async def index() -> HTMLResponse:
         return HTMLResponse("<h1>界面文件缺失</h1>", status_code=500)
     html = page.read_text(encoding="utf-8")
     html = html.replace("__APP_VERSION__", storage.VERSION)
+    html = html.replace("__ASSET_VERSION__", _asset_version())
     return HTMLResponse(
         html,
         headers={
