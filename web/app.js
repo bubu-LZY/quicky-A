@@ -1191,6 +1191,8 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
       text = `正在后台下载 v${info.latest_version || ""}… ${pct}%`;
     } else if (info.checking) {
       text = "正在检查更新…";
+    } else if (info.rate_limited_until) {
+      text = `更新服务暂时限流，已自动延后检查（约 ${fmtTime(info.rate_limited_until)} 恢复），不影响正常使用。`;
     } else if (info.phase === "error" && info.error) {
       text = info.error;
     } else if (info.has_update) {

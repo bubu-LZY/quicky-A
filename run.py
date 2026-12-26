@@ -85,7 +85,7 @@ def find_free_port(start: int) -> int:
     return start
 
 
-_MUTEX_NAME = "Local\\QuickXiaoA_SingleInstance_v1"
+_MUTEX_NAME = (os.environ.get("QXA_SINGLE_INSTANCE_NAME") or "Local\\QuickXiaoA_SingleInstance_v1").strip()
 _INSTANCE_MUTEX = None
 _INSTANCE_SOCK = None
 

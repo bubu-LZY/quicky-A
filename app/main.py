@@ -469,6 +469,38 @@ async def list_models(request: Request) -> dict[str, Any]:
             pass
 
 
+def _test_reply_text(completion: Any) -> tuple[str, str]:
+    """从测试连接的响应里提取正文与备注；推理模型无正文也算连通成功。"""
+    choices = getattr(completion, "choices", None)
+    if not choices:
+        raise RuntimeError("模型未返回 choices")
+    choice = choices[0]
+    message = getattr(choice, "message", None)
+    content = getattr(message, "content", None)
+    parts: list[str] = []
+    if isinstance(content, str) and content.strip():
+        parts.append(content.strip())
+    elif isinstance(content, list):
+        for item in content:
+            if isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"].strip():
+                parts.append(item["text"].strip())
+            elif isinstance(item, str) and item.strip():
+                parts.append(item.strip())
+    if parts:
+        return "\n".join(parts).strip()[:200], ""
+    refusal = getattr(message, "refusal", None)
+    if isinstance(refusal, str) and refusal.strip():
+        raise RuntimeError(f"模型拒绝了请求：{refusal.strip()}")
+    finish_reason = getattr(choice, "finish_reason", None)
+    for field in ("reasoning_content", "reasoning", "thinking"):
+        thinking = getattr(message, field, None)
+        if isinstance(thinking, str) and thinking.strip():
+            return "", "模型已响应（仅返回推理内容，说明连接正常；跑批时请调大最大输出 tokens）"
+    if finish_reason == "length":
+        return "", "模型已响应但输出被截断（finish_reason=length，说明连接正常；跑批时请调大最大输出 tokens）"
+    return "", f"模型已响应但未返回正文（finish_reason={finish_reason}，连接正常）"
+
+
 @app.post("/api/test")
 async def test_connection(request: Request) -> dict[str, Any]:
     payload = await _body(request)
@@ -479,22 +511,32 @@ async def test_connection(request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="请先填写 API Key")
     if not model:
         raise HTTPException(status_code=400, detail="请先填写模型名称")
-    client, http_client = _client(api_key, base_url, 40.0)
+    client, http_client = _client(api_key, base_url, 60.0)
     started = time.monotonic()
+    messages = [{"role": "user", "content": "请只回复四个字：连接成功"}]
     try:
-        completion = await asyncio.wait_for(
-            client.chat.completions.create(
-                model=model,
-                messages=[{"role": "user", "content": "只回复四个字：连接成功"}],
-                max_tokens=24,
-            ),
-            timeout=40.0,
-        )
-        content = batch._message_text(completion)
+        try:
+            completion = await asyncio.wait_for(
+                client.chat.completions.create(model=model, messages=messages, max_tokens=2048),
+                timeout=60.0,
+            )
+        except Exception as exc:
+            detail = str(exc).lower()
+            status = getattr(exc, "status_code", None)
+            if status == 400 and ("max_tokens" in detail or "max_completion_tokens" in detail):
+                # 兼容只接受 max_completion_tokens 的新一代推理模型
+                completion = await asyncio.wait_for(
+                    client.chat.completions.create(model=model, messages=messages, max_completion_tokens=2048),
+                    timeout=60.0,
+                )
+            else:
+                raise
+        reply, note = _test_reply_text(completion)
         return {
             "ok": True,
             "latency_ms": int((time.monotonic() - started) * 1000),
-            "reply": content[:200],
+            "reply": reply or note or "模型已响应",
+            "note": note,
             "base_url": batch.normalize_base_url(base_url),
         }
     except Exception as exc:

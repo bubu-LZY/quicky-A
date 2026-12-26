@@ -212,6 +212,7 @@ python -m PyInstaller --noconfirm --clean QuickXiaoA.spec
 - 发现比当前版本更新的 GitHub Release 时，自动在后台流式下载 Windows 安装包（`Setup*.exe` 优先），保存到数据目录 `updates/`，并校验文件大小与 GitHub 提供的 SHA-256 摘要。
 - 下载完成后不会打断当前工作；**退出程序时**自动以隐藏窗口执行 `taskkill` 等待旧进程退出 → 静默运行安装包（`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS`）→ 全部安装完成后自动启动新版本，全程无需人工点击。
 - 设置页也会出现“立即安装并退出”按钮，可主动立即退出并安装。
+- 若 GitHub 更新接口返回限流（403/429），程序会按 `Retry-After` 自动退避并在设置页显示预计恢复时间，期间不会反复请求或弹出报错；短时间内重复启动也不会重复检查。
 - 便携版（存在 `portable.flag`）同样会检查并下载更新，但不会自动安装，请在发布页下载新版便携包替换（避免便携版被静默改装到系统目录）。
 - 安装程序默认按当前用户安装（`PrivilegesRequired=lowest`），因此退出后的静默升级不需要 UAC；脚本关闭了 Restart Manager 的“请关闭程序”提示，会直接结束正在运行的 `QuickXiaoA.exe`。
 - 如果检测到旧版本安装在 `Program Files`（按机器安装），安装程序会自动调用旧版卸载程序静默卸载并清理旧目录（该步骤需要一次 UAC 管理员确认），随后把新版本安装到当前用户目录，不需要再手动到系统“设置 → 应用”里卸载旧版。

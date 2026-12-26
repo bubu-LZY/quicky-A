@@ -6,15 +6,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+TEST_MUTEX = "Local\\QuickXiaoA_SingleInstance_Test"
+os.environ["QXA_SINGLE_INSTANCE_NAME"] = TEST_MUTEX
 import run  # noqa: E402
+run._MUTEX_NAME = TEST_MUTEX
 
 HOLDER = r'''
-import sys, time
+import os, sys, time
+os.environ["QXA_SINGLE_INSTANCE_NAME"] = r"%s"
 sys.path.insert(0, r"%s")
 import run
 print("HELD" if run.acquire_single_instance() else "FAILED", flush=True)
 time.sleep(60)
-''' % str(ROOT)
+''' % (TEST_MUTEX, str(ROOT))
 
 proc = subprocess.Popen([sys.executable, "-c", HOLDER], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 try:

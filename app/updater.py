@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import email.utils
 import hashlib
 import json
 import os
@@ -8,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -21,11 +23,14 @@ DEFAULT_API_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
 DEFAULT_RELEASE_URL = f"https://github.com/{REPO}/releases"
 CHECK_INTERVAL_SECONDS = 6 * 3600
 FIRST_CHECK_DELAY_SECONDS = 10
+AUTO_MIN_CHECK_INTERVAL = 10 * 60
+RATE_LIMIT_DEFAULT_SECONDS = 30 * 60
 
 _LOCK = threading.RLock()
 _STOP = threading.Event()
 _THREAD: Optional[threading.Thread] = None
 _EXIT_HANDLER: Optional[Callable[[], None]] = None
+_RATE_LIMIT_UNTIL: float = 0.0
 _RUNNER: Optional[Callable[[list[str]], Any]] = None
 
 STATE: dict[str, Any] = {
@@ -45,11 +50,37 @@ STATE: dict[str, Any] = {
     "last_checked_at": "",
     "last_checked_ts": 0.0,
     "error": "",
+    "rate_limited_until": "",
 }
 
 
 class UpdateError(Exception):
     pass
+
+
+class UpdateRateLimitError(UpdateError):
+    """GitHub 更新接口限流（403 / 429），按响应头建议退避，避免反复弹错。"""
+
+    def __init__(self, retry_after: int = RATE_LIMIT_DEFAULT_SECONDS):
+        self.retry_after = max(60, min(3600, int(retry_after)))
+        super().__init__("更新服务暂时限流，已自动延后检查，不影响正常使用")
+
+
+def _retry_after_seconds(headers: Any) -> int:
+    try:
+        raw = str(headers.get("Retry-After") or "").strip()
+        if raw.isdigit():
+            return int(raw)
+        if raw:
+            dt = email.utils.parsedate_to_datetime(raw)
+            if dt is not None:
+                return max(0, int(dt.timestamp() - time.time()))
+        reset = str(headers.get("X-RateLimit-Reset") or "").strip()
+        if reset.isdigit():
+            return max(0, int(reset) - int(time.time()))
+    except Exception:
+        pass
+    return RATE_LIMIT_DEFAULT_SECONDS
 
 
 def _env_flag(name: str) -> bool:
@@ -140,6 +171,7 @@ def _save_state() -> None:
         for key in (
             "latest_version", "has_update", "asset_name", "asset_size",
             "release_url", "published_at", "notes", "last_checked_at", "last_checked_ts",
+            "rate_limit_until_ts",
         )
     }
     try:
@@ -155,12 +187,21 @@ def _load_saved_state() -> None:
         return
     if not isinstance(saved, dict):
         return
+    global _RATE_LIMIT_UNTIL
     for key in (
         "latest_version", "has_update", "asset_name", "asset_size",
         "release_url", "published_at", "notes", "last_checked_at", "last_checked_ts",
+        "rate_limit_until_ts",
     ):
         if key in saved:
             STATE[key] = saved[key]
+    try:
+        until = float(saved.get("rate_limit_until_ts") or 0)
+    except (TypeError, ValueError):
+        until = 0.0
+    _RATE_LIMIT_UNTIL = until if until > time.time() else 0.0
+    if _RATE_LIMIT_UNTIL:
+        STATE["rate_limited_until"] = datetime.fromtimestamp(_RATE_LIMIT_UNTIL).astimezone().isoformat(timespec="seconds")
     if STATE.get("last_checked_at"):
         STATE["phase"] = "available" if STATE.get("has_update") else "uptodate"
 
@@ -249,7 +290,7 @@ def fetch_release(timeout: float = 15.0) -> dict[str, Any]:
     if res.status_code == 404:
         raise UpdateError("未找到可用的更新发布")
     if res.status_code in {403, 429}:
-        raise UpdateError("检查更新过于频繁，请稍后再试")
+        raise UpdateRateLimitError(_retry_after_seconds(res.headers))
     if res.status_code >= 400:
         raise UpdateError(f"更新服务返回 {res.status_code}")
     try:
@@ -373,8 +414,21 @@ def _download_update(info: dict[str, Any]) -> bool:
 
 
 def _check_worker(allow_download: bool) -> dict[str, Any]:
+    global _RATE_LIMIT_UNTIL
     try:
         info = fetch_release()
+    except UpdateRateLimitError as exc:
+        _RATE_LIMIT_UNTIL = time.time() + exc.retry_after
+        with _LOCK:
+            STATE.update({
+                "checking": False,
+                "phase": "idle",
+                "error": "",
+                "rate_limit_until_ts": _RATE_LIMIT_UNTIL,
+                "rate_limited_until": datetime.fromtimestamp(_RATE_LIMIT_UNTIL).astimezone().isoformat(timespec="seconds"),
+            })
+        _save_state()
+        return public_status()
     except Exception as exc:
         message = str(exc) if isinstance(exc, UpdateError) else f"检查更新失败：{exc}"
         with _LOCK:
@@ -384,8 +438,11 @@ def _check_worker(allow_download: bool) -> dict[str, Any]:
         return public_status()
 
     has_update = is_newer(info["version"], CURRENT_VERSION)
+    _RATE_LIMIT_UNTIL = 0.0
     with _LOCK:
         STATE.update({
+            "rate_limit_until_ts": 0.0,
+            "rate_limited_until": "",
             "checking": False,
             "latest_version": info["version"],
             "has_update": has_update,
@@ -435,6 +492,8 @@ def check_for_update(allow_download: bool = True) -> dict[str, Any]:
 
 
 def _begin_check() -> bool:
+    if _RATE_LIMIT_UNTIL > time.time():
+        return False
     with _LOCK:
         if STATE["checking"] or STATE["downloading"]:
             return False
@@ -472,7 +531,10 @@ def _loop() -> None:
         return
     while True:
         try:
-            trigger_auto_check()
+            with _LOCK:
+                recent = time.time() - float(STATE.get("last_checked_ts") or 0) < AUTO_MIN_CHECK_INTERVAL
+            if not recent:
+                trigger_auto_check()
         except Exception:
             pass
         if _STOP.wait(CHECK_INTERVAL_SECONDS):
@@ -574,6 +636,10 @@ def public_status() -> dict[str, Any]:
     snap["auto_update"] = _settings_auto_update()
     snap["can_install"] = can_install()
     snap["portable"] = is_portable()
+    if _RATE_LIMIT_UNTIL > time.time():
+        snap["rate_limited_until"] = datetime.fromtimestamp(_RATE_LIMIT_UNTIL).astimezone().isoformat(timespec="seconds")
+        snap["phase"] = "idle" if snap.get("phase") == "error" else snap.get("phase")
+        snap["error"] = ""
     snap["pending"] = None
     if pending:
         snap["pending"] = {
