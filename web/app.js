@@ -1172,7 +1172,7 @@ JSON 键名使用中文，值只使用字符串、数字、布尔或 null，不�
     const info = state.update;
     const autoOn = isAutoUpdateOn();
     const chip = $("update-version-chip");
-    if (chip) chip.textContent = "v" + ((info && info.current_version) || "1.0.0");
+    if (chip) chip.textContent = "v" + ((info && info.current_version) || "1.0.1");
     const applyBtn = $("update-apply-btn");
     const notesEl = $("update-notes");
     let text = "";

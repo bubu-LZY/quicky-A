@@ -2,7 +2,7 @@
 ; 默认按当前用户安装（无需管理员权限），以便程序退出后能静默自动安装更新。
 ; 需要为所有用户安装或配置 Windows 防火墙时，可在管理员命令行使用 /ALLUSERS 安装。
 #define MyAppName "Quick小A"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.0.1"
 #define MyAppPublisher "Quick小A"
 #define MyAppExeName "QuickXiaoA.exe"
 
@@ -33,7 +33,7 @@ CloseApplications=no
 RestartApplications=no
 SetupLogging=yes
 UsePreviousAppDir=no
-VersionInfoVersion=1.0.0.0
+VersionInfoVersion=1.0.1.0
 VersionInfoProductName={#MyAppName}
 VersionInfoProductVersion={#MyAppVersion}
 VersionInfoCompany={#MyAppPublisher}

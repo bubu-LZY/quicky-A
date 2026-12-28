@@ -10,10 +10,11 @@ echo [3/3] Building installer...
 if not exist release mkdir release
 set ISCC="C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
 if not exist %ISCC% set ISCC="C:\Program Files\Inno Setup 7\ISCC.exe"
+if not exist %ISCC% set ISCC="%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"
 %ISCC% installer\QuickXiaoA.iss
 if errorlevel 1 goto fail
 echo.
-echo Build complete. See release\Quick小A-Setup-1.0.0.exe
+echo Build complete. See release\Quick小A-Setup-1.0.1.exe
 pause
 exit /b 0
 :fail

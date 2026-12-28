@@ -29,7 +29,7 @@ from app.main import app  # noqa: E402
 
 SETUP_BYTES = b"MZ" + b"quick-xiaoa-setup-test" * 4096
 SERVER = {
-    "tag": "v1.0.1",
+    "tag": "v1.0.2",
     "digest": "sha256:" + hashlib.sha256(SETUP_BYTES).hexdigest(),
     "bytes": SETUP_BYTES,
     "downloads": 0,
@@ -65,7 +65,7 @@ class MockHandler(BaseHTTPRequestHandler):
                 "published_at": "2026-12-25T00:00:00Z",
                 "body": "修复若干问题并改进体验",
                 "assets": [
-                    {"name": "QuickXiaoA-Portable-1.0.1.zip", "browser_download_url": f"http://127.0.0.1:{SERVER['port']}/download/portable", "size": 12},
+                    {"name": "QuickXiaoA-Portable-1.0.2.zip", "browser_download_url": f"http://127.0.0.1:{SERVER['port']}/download/portable", "size": 12},
                     {"name": "QuickXiaoA.exe", "browser_download_url": f"http://127.0.0.1:{SERVER['port']}/download/raw", "size": 12},
                     {
                         "name": f"QuickXiaoA-Setup-{version}.exe",
@@ -111,7 +111,7 @@ def main() -> None:
     try:
         # 1) 版本比较
         assert_true(updater.parse_version("v1.2.3") == (1, 2, 3), "解析版本号 v1.2.3")
-        assert_true(updater.is_newer("v1.0.1", "1.0.0"), "1.0.1 比 1.0.0 新")
+        assert_true(updater.is_newer("v1.0.2", "1.0.0"), "1.0.2 比 1.0.0 新")
         assert_true(not updater.is_newer("v1.0.0", "1.0.0"), "同版本不算更新")
         assert_true(not updater.is_newer("1.0", "1.0.0"), "1.0 与 1.0.0 等价")
         assert_true(updater.is_newer("1.1", "1.0.9"), "1.1 比 1.0.9 新")
@@ -138,17 +138,17 @@ def main() -> None:
         assert_true(bool(status["last_checked_at"]), "记录上次检查时间")
 
         # 5) 发现更新但只看不下载
-        SERVER["tag"] = "v1.0.1"
+        SERVER["tag"] = "v1.0.2"
         status = updater.check_for_update(False)
-        assert_true(status["has_update"] is True and status["latest_version"] == "1.0.1", "发现新版本 1.0.1")
+        assert_true(status["has_update"] is True and status["latest_version"] == "1.0.2", "发现新版本 1.0.2")
         assert_true(status["phase"] == "available" and status["pending"] is None, "allow_download=False 时不下载")
-        assert_true(status["asset_name"] == "QuickXiaoA-Setup-1.0.1.exe", "优先选择 Setup 安装包资产")
+        assert_true(status["asset_name"] == "QuickXiaoA-Setup-1.0.2.exe", "优先选择 Setup 安装包资产")
 
         # 6) 自动下载并写入 pending
         status = updater.check_for_update(True)
         assert_true(status["phase"] == "pending", "下载完成后进入待安装状态")
         assert_true(SERVER["downloads"] == 1, "安装包只下载一次")
-        assert_true(status["pending"] is not None and status["pending"]["version"] == "1.0.1", "状态返回待安装版本")
+        assert_true(status["pending"] is not None and status["pending"]["version"] == "1.0.2", "状态返回待安装版本")
         pending = updater.pending_update()
         assert_true(pending is not None and Path(pending["path"]).is_file(), "更新安装包已保存到本地")
         assert_true(Path(pending["path"]).stat().st_size == len(SETUP_BYTES), "安装包大小正确")
@@ -176,13 +176,13 @@ def main() -> None:
         assert_true(updater.public_status()["auto_update"] is False, "状态返回自动检查已关闭")
 
         # 10) 校验失败不会覆盖已有可用安装包
-        SERVER["tag"] = "v1.0.2"
+        SERVER["tag"] = "v1.0.3"
         SERVER["digest"] = "sha256:" + "0" * 64
         updater.check_for_update(True)
         assert_true("校验失败" in updater.STATE["error"], "安装包摘要不匹配时报错")
-        assert_true(updater.pending_update() is not None and updater.pending_update()["version"] == "1.0.1", "校验失败保留原有可用更新包")
-        bad_file = storage.UPDATES_DIR / "QuickXiaoA-Setup-1.0.2.exe"
-        bad_part = storage.UPDATES_DIR / "QuickXiaoA-Setup-1.0.2.exe.part"
+        assert_true(updater.pending_update() is not None and updater.pending_update()["version"] == "1.0.2", "校验失败保留原有可用更新包")
+        bad_file = storage.UPDATES_DIR / "QuickXiaoA-Setup-1.0.3.exe"
+        bad_part = storage.UPDATES_DIR / "QuickXiaoA-Setup-1.0.3.exe.part"
         assert_true(not bad_file.exists() and not bad_part.exists(), "校验失败清理残留文件")
 
         # 11) 恢复设置并清理旧包
@@ -195,9 +195,9 @@ def main() -> None:
         assert_true(not list(storage.UPDATES_DIR.glob("QuickXiaoA-Setup-*")), "清理旧的更新包文件")
 
         # 12) 开启自动检查后的后台检查
-        SERVER["tag"] = "v1.0.1"
+        SERVER["tag"] = "v1.0.2"
         assert_true(updater.trigger_auto_check() is True, "开启自动检查后触发后台检查")
-        done = wait_until(lambda: updater.public_status()["pending"] and updater.public_status()["pending"]["version"] == "1.0.1", 10)
+        done = wait_until(lambda: updater.public_status()["pending"] and updater.public_status()["pending"]["version"] == "1.0.2", 10)
         assert_true(bool(done), "后台自动检查并下载完成")
         SERVER["tag"] = "v1.0.0"
 
@@ -209,18 +209,18 @@ def main() -> None:
 
         with TestClient(app) as client:
             info = client.get("/api/update/status").json()["update"]
-            assert_true(info["current_version"] == storage.VERSION == "1.0.0", "更新状态返回当前版本")
+            assert_true(info["current_version"] == storage.VERSION == "1.0.1", "更新状态返回当前版本")
             assert_true(info["auto_update"] is True, "更新状态返回默认开启自动检查")
 
             saved = client.put("/api/settings", json={"auto_update": False}).json()["settings"]
             assert_true(saved["auto_update"] is False, "设置接口可关闭自动检查更新")
             assert_true(client.get("/api/update/status").json()["update"]["auto_update"] is False, "关闭后状态同步")
 
-            SERVER["tag"] = "v1.0.1"
+            SERVER["tag"] = "v1.0.2"
             r = client.post("/api/update/check")
             assert_true(r.status_code == 200 and r.json()["update"]["checking"] is True, "手动检查立即进入检查状态")
             pending = wait_until(lambda: client.get("/api/update/status").json()["update"]["pending"], 10)
-            assert_true(bool(pending) and pending["version"] == "1.0.1", "关闭自动检查后手动检查仍可下载更新")
+            assert_true(bool(pending) and pending["version"] == "1.0.2", "关闭自动检查后手动检查仍可下载更新")
             info = client.get("/api/update/status").json()["update"]
             assert_true(info["phase"] == "pending" and info["can_install"] is True, "状态显示待安装且可安装")
             assert_true("校验" not in (info.get("error") or ""), "下载流程无错误")

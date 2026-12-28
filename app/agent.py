@@ -23,6 +23,10 @@ from .result_parse import parse_result_record
 MAX_STEPS = 12
 MAX_TOOL_RESULT_CHARS = 12000
 MAX_TOOL_CALLS_PER_TURN = 24
+MAX_EMPTY_RETRIES = 2          # 空回复 / 被 max_tokens 截断时最多再追问答几次
+MAX_OUTPUT_TOKENS = 32000      # 截断重试时 max_tokens 翻倍的上限
+HISTORY_MAX_CHARS = 120000     # 历史超过 12 万字符或 40 条时触发滚动摘要压缩
+HISTORY_MAX_MESSAGES = 40
 
 _SKILL_REF_BOUNDARY_BEFORE = set(" \t\r\n（(【[「《“\"'")
 _SKILL_REF_BOUNDARY_AFTER = set(" \t\r\n，,。；;、）)】]」》”\"':：!！?？")
@@ -1458,7 +1462,90 @@ def _system_prompt(
     return "\n".join(lines)
 
 
-def _trim_history(history: list[dict[str, Any]], budget: int = 120000, max_messages: int = 40) -> list[dict[str, Any]]:
+def _history_chars(messages: list[dict[str, Any]]) -> int:
+    return sum(len(str(m.get("content") or "")) for m in messages)
+
+
+def _api_history(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """发给模型前清理内部字段（_nudge 等下划线开头的键不能进 API 请求体）。"""
+    return [{k: v for k, v in m.items() if not str(k).startswith("_")} for m in history]
+
+
+async def _summarize_dropped(client: Any, cfg: dict[str, Any], cid: str, dropped: list[dict[str, Any]], prev_summary: str = "") -> str:
+    """把被裁掉的旧对话压成一份滚动摘要（与已有摘要合并）；失败返回空串，由调用方保持原样。"""
+    lines: list[str] = []
+    for m in dropped:
+        role = m.get("role")
+        text = str(m.get("content") or "").strip()
+        if role not in ("user", "assistant") or not text:
+            continue
+        lines.append(("用户：" if role == "user" else "助手：") + text[:800])
+    if not lines:
+        return ""
+    body = "\n".join(lines)[-24000:]
+    sys_prompt = (
+        "你是对话摘要器。把下面的多轮对话压缩成一份 600 字以内的摘要，必须保留："
+        "用户的目标与偏好、已执行的操作及结果（含关键数字）、重要决定、未完成事项。"
+        "只输出摘要正文，不要评论。"
+    )
+    if prev_summary:
+        sys_prompt += "\n\n已有摘要（请把新对话合并进摘要，不要丢掉已有摘要里的关键信息）：\n" + prev_summary[:2000]
+    try:
+        completion = await asyncio.wait_for(
+            client.chat.completions.create(
+                model=cfg["model"],
+                messages=[
+                    {"role": "system", "content": sys_prompt},
+                    {"role": "user", "content": "需要压缩的对话记录：\n" + body},
+                ],
+                temperature=0.2,
+                max_tokens=1200,
+            ),
+            timeout=cfg["timeout"],
+        )
+        if not getattr(completion, "choices", None):
+            return ""
+        text = _content_text(completion.choices[0].message)
+        return text[:4000]
+    except Exception as exc:  # 摘要失败不影响主流程
+        _agent_log(cid, f"历史摘要失败（不影响对话）：{str(exc)[:200]}")
+        return ""
+
+
+async def _compact_history(
+    client: Any, cfg: dict[str, Any], cid: str, conv: dict[str, Any], history: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """自动上下文压缩：历史超过预算时，把较早的轮次交给模型压成滚动摘要（存 conv['summary']），
+    只保留最近若干条原文，避免长对话「失忆」（参考 LangChain ConversationSummaryBufferMemory）。"""
+    if len(history) <= HISTORY_MAX_MESSAGES and _history_chars(history) <= HISTORY_MAX_CHARS:
+        return history
+    messages = list(history)
+    cut = 0
+    while len(messages) - cut > HISTORY_MAX_MESSAGES or _history_chars(messages[cut:]) > HISTORY_MAX_CHARS:
+        nxt = None
+        for idx in range(cut + 1, len(messages)):
+            if messages[idx].get("role") == "user":
+                nxt = idx
+                break
+        if nxt is None or len(messages) - nxt < 4:
+            break
+        cut = nxt
+    if cut <= 0:
+        return history
+    dropped = messages[:cut]
+    summary = await _summarize_dropped(client, cfg, cid, dropped, str(conv.get("summary") or ""))
+    if not summary:
+        return history  # 摘要失败：保留完整历史，交给 _trim_history 兜底
+    conv["summary"] = summary
+    try:
+        write_conversation(conv)
+    except Exception:
+        pass
+    _agent_log(cid, f"历史过长：已把最早的 {cut} 条对话压缩成摘要（{len(summary)} 字），后续请求以摘要开头")
+    return messages[cut:]
+
+
+def _trim_history(history: list[dict[str, Any]], budget: int = HISTORY_MAX_CHARS, max_messages: int = HISTORY_MAX_MESSAGES) -> list[dict[str, Any]]:
     if len(history) <= max_messages and sum(len(str(m.get("content") or "")) for m in history) <= budget:
         return list(history)
     messages = list(history)
@@ -1691,20 +1778,32 @@ async def _run_turn(
         system_prompt = _system_prompt(conv, skill_items, cid, list(attachments or []))
         repeat_sig = ""
         repeat_count = 0
-        for step_index in range(MAX_STEPS):
+        empty_retries = 0
+        turn_max_tokens: Optional[int] = None  # 截断重试时逐次翻倍，只影响本回合
+        for step_index in range(MAX_STEPS + MAX_EMPTY_RETRIES):
             step_no = step_index + 1
-            messages = [{"role": "system", "content": system_prompt}] + _trim_history(history)
+            history = await _compact_history(client, cfg, cid, conv, history)
+            req_system = system_prompt
+            if conv.get("summary"):
+                req_system += (
+                    "\n\n【此前对话摘要｜系统自动压缩】以下摘要把更早的对话浓缩成了关键信息"
+                    "（用户目标 / 已完成操作及结果 / 重要数字与决定 / 未完成事项），细节以摘要为准：\n"
+                    + str(conv.get("summary") or "")
+                    + "\n【摘要结束，以下是摘要之后未压缩的对话】"
+                )
+            messages = [{"role": "system", "content": req_system}] + _api_history(_trim_history(history))
             kwargs: dict[str, Any] = {
                 "model": cfg["model"],
                 "messages": messages,
                 "temperature": cfg.get("temperature", 0.3),
             }
-            if cfg.get("max_tokens"):
-                kwargs["max_tokens"] = int(cfg["max_tokens"])
+            eff_max_tokens = turn_max_tokens if turn_max_tokens else (int(cfg["max_tokens"]) if cfg.get("max_tokens") else None)
+            if eff_max_tokens:
+                kwargs["max_tokens"] = int(eff_max_tokens)
             if use_tools:
                 kwargs["tools"] = TOOL_SCHEMAS
                 kwargs["tool_choice"] = "auto"
-            _agent_log(cid, f"第 {step_no}/{MAX_STEPS} 步：请求模型（历史消息 {len(messages)} 条，工具调用{'开启' if use_tools else '关闭'}）")
+            _agent_log(cid, f"第 {step_no}/{MAX_STEPS} 步：请求模型（历史消息 {len(messages)} 条，工具调用{'开启' if use_tools else '关闭'}，max_tokens={eff_max_tokens or '默认'}）")
             try:
                 completion = await asyncio.wait_for(client.chat.completions.create(**kwargs), timeout=cfg["timeout"] * 2)
             except Exception as exc:
@@ -1717,9 +1816,24 @@ async def _run_turn(
             if not getattr(completion, "choices", None):
                 raise AgentError("模型未返回 choices")
             message = completion.choices[0].message
+            finish_reason = str(getattr(completion.choices[0], "finish_reason", "") or "")
             raw_tool_calls = getattr(message, "tool_calls", None) or []
             text = _content_text(message)
             if not raw_tool_calls:
+                # 空回复 / 被 max_tokens 截断（推理模型常把 token 花在思考上、正文为空）：
+                # 不能直接当成「模型没有返回内容」结束——截断时翻倍 max_tokens 并追问一次，要求直接给文字答复
+                if (not text.strip() or finish_reason == "length") and empty_retries < MAX_EMPTY_RETRIES:
+                    empty_retries += 1
+                    if finish_reason == "length":
+                        base = int(turn_max_tokens or eff_max_tokens or 1600)
+                        turn_max_tokens = min(MAX_OUTPUT_TOKENS, max(4096, base * 2))
+                        nudge = "你上一次回复被长度上限截断了。请跳过分析过程，直接输出最终文字回答（简洁总结结果即可），不要再调用工具。"
+                        _agent_log(cid, f"第 {step_no}/{MAX_STEPS} 步：回复被截断（finish_reason=length），max_tokens 提升到 {turn_max_tokens} 后重试（第 {empty_retries}/{MAX_EMPTY_RETRIES} 次）")
+                    else:
+                        nudge = "你上一次回复没有输出任何文字。请现在直接用简体中文给出最终文字回答（总结结果 / 回答问题），不要再调用工具。"
+                        _agent_log(cid, f"第 {step_no}/{MAX_STEPS} 步：模型返回空回复，追问一次（第 {empty_retries}/{MAX_EMPTY_RETRIES} 次）")
+                    history.append({"role": "user", "content": nudge, "_nudge": True})
+                    continue
                 final_text = text or "（模型没有返回内容）"
                 history.append({"role": "assistant", "content": final_text})
                 _agent_log(cid, f"第 {step_no}/{MAX_STEPS} 步：模型返回最终回复（{len(final_text)} 字）")
@@ -1835,7 +1949,7 @@ async def _run_turn(
         assistant_msg["content"] = final_text
         assistant_msg["status"] = "done"
         assistant_msg["error"] = ""
-        conv["history"] = _trim_history(history)
+        conv["history"] = _trim_history([m for m in history if not m.get("_nudge")])
         write_conversation(conv)
         _agent_log(cid, f"本轮完成：用时 {time.monotonic() - started_at:.1f}s，工具调用 {tool_calls_total} 次")
     except asyncio.CancelledError:

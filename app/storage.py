@@ -13,7 +13,7 @@ from typing import Any, Optional
 
 APP_NAME = "QuickXiaoA"
 APP_TITLE = "Quick小A"
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 
 def _now() -> str:
